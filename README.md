@@ -15,7 +15,7 @@ so there is nothing to install there. You can also add the page to the home scre
           ▲  (or: agent dials OUT to your own relay on a VPS: works behind any NAT/firewall)
 ```
 
-**Free to use, no account needed, MIT licensed.** Internet access goes through Cloudflare's free quick tunnel,
+**Free to use, no account needed, open source (Apache-2.0).** Internet access goes through Cloudflare's free quick tunnel,
 which needs no sign-up and costs nothing.
 
 ## Quick start (for everyone)
