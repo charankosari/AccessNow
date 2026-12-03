@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "accessnow"
 version = "0.1.0"
 description = "Self-hosted remote desktop: see and control your computer from any browser"
