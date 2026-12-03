@@ -1,17 +1,156 @@
-//! Small desktop window for the host: ID, password, status, who is connected.
-use eframe::egui::{self, Color32, RichText};
+//! Desktop window for the host: ID, password, how to connect, who is connected, settings.
+use eframe::egui::{self, Color32, CornerRadius, FontId, RichText, Stroke, TextStyle};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use crate::agent::Shared;
 use crate::config::{pretty_id, random_password, Config};
 
+// ---------------------------------------------------------------- theme ---
+const BG: Color32 = Color32::from_rgb(13, 15, 20);
+const CARD: Color32 = Color32::from_rgb(22, 25, 33);
+const INSET: Color32 = Color32::from_rgb(15, 17, 23);
+const BORDER: Color32 = Color32::from_rgb(38, 43, 54);
+const TEXT: Color32 = Color32::from_rgb(230, 233, 240);
+const MUTED: Color32 = Color32::from_rgb(139, 147, 167);
+const ACCENT: Color32 = Color32::from_rgb(59, 130, 246);
+const ACCENT_SOFT: Color32 = Color32::from_rgb(147, 190, 253);
+const GREEN: Color32 = Color32::from_rgb(34, 197, 94);
+const AMBER: Color32 = Color32::from_rgb(245, 158, 11);
+const RED: Color32 = Color32::from_rgb(239, 68, 68);
+const BTN: Color32 = Color32::from_rgb(36, 41, 52);
+const BTN_HOVER: Color32 = Color32::from_rgb(48, 55, 69);
+
+fn apply_theme(ctx: &egui::Context) {
+    ctx.set_theme(egui::Theme::Dark);
+    ctx.style_mut_of(egui::Theme::Dark, |s| {
+        s.visuals = egui::Visuals::dark();
+        let v = &mut s.visuals;
+        v.panel_fill = BG;
+        v.window_fill = CARD;
+        v.extreme_bg_color = INSET;
+        v.hyperlink_color = ACCENT_SOFT;
+        v.override_text_color = Some(TEXT);
+        v.selection.bg_fill = ACCENT.gamma_multiply(0.5);
+        for (w, fill) in [
+            (&mut v.widgets.noninteractive, CARD),
+            (&mut v.widgets.inactive, BTN),
+            (&mut v.widgets.hovered, BTN_HOVER),
+            (&mut v.widgets.active, BTN_HOVER),
+            (&mut v.widgets.open, BTN_HOVER),
+        ] {
+            w.corner_radius = CornerRadius::same(8);
+            w.weak_bg_fill = fill;
+        }
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
+        v.widgets.inactive.bg_stroke = Stroke::NONE;
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(70, 80, 100));
+
+        s.spacing.item_spacing = egui::vec2(8.0, 8.0);
+        s.spacing.button_padding = egui::vec2(12.0, 6.0);
+        s.spacing.interact_size.y = 28.0;
+        s.text_styles.insert(TextStyle::Heading, FontId::proportional(22.0));
+        s.text_styles.insert(TextStyle::Body, FontId::proportional(14.5));
+        s.text_styles.insert(TextStyle::Button, FontId::proportional(14.0));
+        s.text_styles.insert(TextStyle::Small, FontId::proportional(12.0));
+        s.text_styles.insert(TextStyle::Monospace, FontId::monospace(14.0));
+    });
+}
+
+/// A rounded card with a title.
+fn card<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    egui::Frame::new()
+        .fill(CARD)
+        .stroke(Stroke::new(1.0, BORDER))
+        .corner_radius(14.0)
+        .inner_margin(16.0)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if !title.is_empty() {
+                ui.label(RichText::new(title.to_uppercase()).size(11.5).color(MUTED).strong());
+                ui.add_space(2.0);
+            }
+            add(ui)
+        })
+        .inner
+}
+
+/// iOS-style on/off switch.
+fn switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
+    let size = egui::vec2(44.0, 24.0);
+    let (rect, mut resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    if ui.is_rect_visible(rect) {
+        let t = ui.ctx().animate_bool(resp.id, *on);
+        let off_col = if resp.hovered() { Color32::from_rgb(75, 82, 99) } else { Color32::from_rgb(60, 66, 80) };
+        let bg = lerp_color(off_col, GREEN, t);
+        let r = rect.height() / 2.0;
+        ui.painter().rect_filled(rect, r, bg);
+        let x = egui::lerp((rect.left() + r)..=(rect.right() - r), t);
+        ui.painter().circle_filled(egui::pos2(x, rect.center().y), r - 3.0, Color32::WHITE);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
+}
+
+/// Setting row: title + description on the left, switch on the right. Returns true when toggled.
+fn setting_row(ui: &mut egui::Ui, title: &str, desc: &str, desc_color: Color32, on: &mut bool) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        let w = ui.available_width() - 56.0;
+        ui.vertical(|ui| {
+            ui.set_width(w);
+            ui.label(RichText::new(title).strong());
+            ui.add(egui::Label::new(RichText::new(desc).size(12.0).color(desc_color)).wrap());
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            changed = switch(ui, on).changed();
+        });
+    });
+    changed
+}
+
+fn primary_button(ui: &mut egui::Ui, text: &str, fill: Color32) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(text).color(Color32::WHITE).strong())
+            .fill(fill)
+            .min_size(egui::vec2(0.0, 32.0)),
+    )
+    .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Small coloured "pill" badge.
+fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
+    egui::Frame::new()
+        .fill(color.gamma_multiply(0.18))
+        .corner_radius(20.0)
+        .inner_margin(egui::Margin::symmetric(10, 4))
+        .show(ui, |ui| {
+            // the badge sits in a right-to-left header, so add the text first to get "● text"
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.label(RichText::new(text).size(12.5).color(color).strong());
+                let (r, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                ui.painter().circle_filled(r.center(), 4.0, color);
+            });
+        });
+}
+
+// ------------------------------------------------------------------ app ---
 pub struct App {
     cfg: Arc<RwLock<Config>>,
     ui: Shared,
     kill: tokio::sync::broadcast::Sender<()>,
     new_pw: String,
-    msg: String,
+    /// (message, is_error, when) shown under the header for a few seconds
+    msg: Option<(String, bool, Instant)>,
     minimize: bool,
     /// text last copied + when, for the "Copied!" confirmation
     copied: Option<(String, Instant)>,
@@ -24,22 +163,41 @@ pub struct App {
     autostart: bool,
     /// choices on the first-start setup card: internet, autostart, keep awake
     setup: (bool, bool, bool),
+    show_pw: bool,
+    change_pw: bool,
+    /// also list the less likely same-network addresses (VPN, virtual adapters)
+    more_lan: bool,
 }
 
 pub fn run(cfg: Arc<RwLock<Config>>, ui: Shared, kill: tokio::sync::broadcast::Sender<()>, minimized: bool) -> Result<(), String> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("AccessNow – this computer")
-            .with_inner_size([460.0, 680.0])
-            .with_min_inner_size([380.0, 420.0]),
+            .with_title("AccessNow")
+            .with_inner_size([480.0, 780.0])
+            .with_min_inner_size([400.0, 480.0]),
         ..Default::default()
     };
     eframe::run_native(
         "AccessNow",
         opts,
         Box::new(move |cc| {
-            cc.egui_ctx.set_visuals(egui::Visuals::dark());
-            Ok(Box::new(App { cfg, ui, kill, new_pw: String::new(), msg: String::new(), minimize: minimized, copied: None, qr: None, lid_ac: lid_ac(), autostart: crate::install::is_installed(), setup: (true, true, true) }))
+            apply_theme(&cc.egui_ctx);
+            Ok(Box::new(App {
+                cfg,
+                ui,
+                kill,
+                new_pw: String::new(),
+                msg: None,
+                minimize: minimized,
+                copied: None,
+                qr: None,
+                lid_ac: lid_ac(),
+                autostart: crate::install::is_installed(),
+                setup: (true, true, true),
+                show_pw: false,
+                change_pw: false,
+                more_lan: false,
+            }))
         }),
     )
     .map_err(|e| e.to_string())
@@ -80,15 +238,249 @@ fn qr_texture(ctx: &egui::Context, text: &str) -> Option<egui::TextureHandle> {
     Some(ctx.load_texture("qr", img, egui::TextureOptions::NEAREST))
 }
 
+fn fmt_since(d: Duration) -> String {
+    let m = d.as_secs() / 60;
+    if m < 1 { "just now".into() } else if m < 60 { format!("{m} min") } else { format!("{} h {} min", m / 60, m % 60) }
+}
+
 impl App {
-    fn copy_button(&mut self, ui: &mut egui::Ui, text: &str, small: bool) {
+    fn copy_button(&mut self, ui: &mut egui::Ui, text: &str) {
         let done = matches!(&self.copied, Some((t, at)) if t == text && at.elapsed() < Duration::from_secs(2));
-        let label = if done { "Copied!" } else { "Copy" };
-        let clicked = if small { ui.small_button(label).clicked() } else { ui.button(label).clicked() };
-        if clicked {
+        let label = if done { RichText::new("✔ Copied").color(GREEN) } else { RichText::new("Copy") };
+        if ui.button(label).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             copy_text(ui.ctx(), text);
             self.copied = Some((text.to_string(), Instant::now()));
         }
+    }
+
+    fn flash(&mut self, text: impl Into<String>, error: bool) {
+        self.msg = Some((text.into(), error, Instant::now()));
+    }
+
+    fn welcome_card(&mut self, ui: &mut egui::Ui) {
+        egui::Frame::new()
+            .fill(Color32::from_rgb(20, 33, 66))
+            .stroke(Stroke::new(1.0, ACCENT.gamma_multiply(0.6)))
+            .corner_radius(14.0)
+            .inner_margin(16.0)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new("Welcome! Let's set things up").size(17.0).strong());
+                ui.label(RichText::new("Choose what you want. You can change all of this later.").size(12.5).color(MUTED));
+                ui.add_space(6.0);
+                setting_row(ui, "Share on the internet", "Connect from anywhere · free Cloudflare tunnel, no account", MUTED, &mut self.setup.0);
+                setting_row(ui, START_LABEL, "Always reachable after a restart", MUTED, &mut self.setup.1);
+                setting_row(ui, "Keep this computer awake", "No sleep while AccessNow is open", MUTED, &mut self.setup.2);
+                ui.add_space(6.0);
+                if primary_button(ui, "  Finish setup  ", ACCENT).clicked() {
+                    if self.setup.1 && !self.autostart {
+                        match crate::install::set_autostart(true) {
+                            Ok(()) => self.autostart = true,
+                            Err(e) => self.flash(e, true),
+                        }
+                    }
+                    let mut c = self.cfg.write().unwrap();
+                    c.tunnel = self.setup.0;
+                    c.keep_awake = self.setup.2;
+                    c.setup_done = true;
+                    c.save();
+                }
+            });
+        ui.add_space(12.0);
+    }
+
+    fn access_card(&mut self, ui: &mut egui::Ui, id: &str, password: &str) {
+        card(ui, "Your access", |ui| {
+            ui.label(RichText::new("ID").size(12.0).color(MUTED));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(pretty_id(id)).size(30.0).strong().monospace());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.copy_button(ui, id));
+            });
+            ui.add_space(4.0);
+            ui.label(RichText::new("Password").size(12.0).color(MUTED));
+            ui.horizontal(|ui| {
+                let shown = if self.show_pw { password.to_string() } else { "•".repeat(password.chars().count().max(8)) };
+                ui.label(RichText::new(shown).size(22.0).strong().monospace());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    self.copy_button(ui, password);
+                    if ui.button(if self.show_pw { "Hide" } else { "Show" }).clicked() {
+                        self.show_pw = !self.show_pw;
+                    }
+                });
+            });
+            ui.horizontal(|ui| {
+                if ui.button("New random password").on_hover_text("Anyone using the old password is locked out").clicked() {
+                    let _ = self.cfg.write().unwrap().set_password(&random_password());
+                    self.show_pw = true;
+                    self.flash("New password created", false);
+                }
+                if ui.button(if self.change_pw { "Cancel" } else { "Set my own…" }).clicked() {
+                    self.change_pw = !self.change_pw;
+                    self.new_pw.clear();
+                }
+            });
+            if self.change_pw {
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.new_pw).hint_text("new password").password(true).desired_width(200.0));
+                    if primary_button(ui, "Save", ACCENT).clicked() {
+                        let r = self.cfg.write().unwrap().set_password(self.new_pw.trim());
+                        match r {
+                            Ok(()) => {
+                                self.flash("Password saved", false);
+                                self.new_pw.clear();
+                                self.change_pw = false;
+                            }
+                            Err(e) => self.flash(e, true),
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    fn connect_card(&mut self, ui: &mut egui::Ui, state: &crate::agent::UiState, id: &str) {
+        card(ui, "Connect from another device", |ui| {
+            let builtin = state.relay_url.contains("127.0.0.1");
+            if builtin {
+                let mut on = self.cfg.read().unwrap().tunnel;
+                let (desc, col) = match (on, state.tunnel.as_str()) {
+                    (false, _) => ("Off · only devices on the same Wi-Fi can connect", MUTED),
+                    (true, "on") => ("On · reachable from anywhere", GREEN),
+                    (true, "error") => ("Couldn't start · check the internet connection, retrying…", RED),
+                    (true, _) => ("Starting… (a few seconds)", AMBER),
+                };
+                if setting_row(ui, "Share on the internet", desc, col, &mut on) {
+                    let mut c = self.cfg.write().unwrap();
+                    c.tunnel = on;
+                    c.save();
+                }
+                ui.label(RichText::new("Free Cloudflare tunnel · no account, no card, no cost").size(11.5).color(MUTED));
+                ui.add_space(4.0);
+            }
+
+            let mut rows: Vec<(&str, String)> = Vec::new();
+            if let Some(p) = &state.public_url { rows.push(("Anywhere (internet)", p.clone())); }
+            if !builtin { rows.push(("Relay", state.relay_url.clone())); }
+            // home routers almost always use 192.168.x.x; VPN / virtual adapters (10.x, 172.x) go under "More"
+            let mut lan = state.lan.clone();
+            lan.sort_by_key(|u| if u.contains("://192.168.") { 0 } else if u.contains("://10.") { 1 } else { 2 });
+            let extra = lan.len().saturating_sub(1);
+            for (i, u) in lan.into_iter().enumerate() {
+                if i == 0 || self.more_lan { rows.push(("Same Wi-Fi", u)); }
+            }
+            if rows.is_empty() {
+                ui.label(RichText::new("Getting addresses ready…").color(MUTED));
+            }
+            ui.label(RichText::new("Open one of these in any browser (or scan the QR code), then enter the ID and password.").size(12.5).color(MUTED));
+            for (tag, url) in rows {
+                let full = format!("{url}/?id={id}");
+                let showing = self.qr.as_ref().is_some_and(|(t, _)| *t == full);
+                egui::Frame::new()
+                    .fill(INSET)
+                    .corner_radius(10.0)
+                    .inner_margin(10.0)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let tag_col = if tag.starts_with("Anywhere") { GREEN } else { ACCENT_SOFT };
+                        ui.label(RichText::new(tag).size(12.0).color(tag_col).strong());
+                        ui.add(egui::Label::new(RichText::new(&full).monospace().size(13.0).color(ACCENT_SOFT)).wrap());
+                        ui.horizontal(|ui| {
+                            self.copy_button(ui, &full);
+                            if ui.button(if showing { "Hide QR" } else { "QR code" })
+                                .on_hover_text("Scan with your phone camera to open this address")
+                                .clicked()
+                            {
+                                self.qr = if showing { None } else { qr_texture(ui.ctx(), &full).map(|t| (full.clone(), t)) };
+                            }
+                            if ui.button("Open").clicked() {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(&full));
+                            }
+                        });
+                        if let Some((t, tex)) = &self.qr {
+                            if *t == full {
+                                ui.vertical_centered(|ui| {
+                                    egui::Frame::new().fill(Color32::WHITE).corner_radius(10.0).inner_margin(6.0).show(ui, |ui| {
+                                        ui.add(egui::Image::new((tex.id(), egui::vec2(220.0, 220.0))));
+                                    });
+                                });
+                            }
+                        }
+                    });
+            }
+            if extra > 0 {
+                let label = if self.more_lan { "Fewer addresses".to_string() } else { format!("More addresses ({extra})") };
+                if ui.add(egui::Button::new(RichText::new(label).size(12.5).color(MUTED)).frame(false)).clicked() {
+                    self.more_lan = !self.more_lan;
+                }
+            }
+        });
+    }
+
+    fn sessions_card(&mut self, ui: &mut egui::Ui, state: &crate::agent::UiState) {
+        card(ui, "Connected now", |ui| {
+            if state.sessions.is_empty() {
+                ui.label(RichText::new("Nobody is connected.").color(MUTED));
+                return;
+            }
+            ui.label(RichText::new(format!("{} device(s) can see this screen", state.sessions.len())).color(AMBER).strong());
+            for (_, ip, since) in &state.sessions {
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                    ui.painter().circle_filled(r.center(), 4.0, GREEN);
+                    ui.label(RichText::new(ip).monospace());
+                    ui.label(RichText::new(format!("· {}", fmt_since(since.elapsed()))).color(MUTED));
+                });
+            }
+            ui.add_space(4.0);
+            if primary_button(ui, "Disconnect everyone", Color32::from_rgb(185, 28, 28)).clicked() {
+                let _ = self.kill.send(());
+            }
+        });
+    }
+
+    fn settings_card(&mut self, ui: &mut egui::Ui, allow: bool) {
+        card(ui, "Settings", |ui| {
+            let mut a = allow;
+            let (desc, col) = if allow {
+                ("On · viewers can use the mouse and keyboard", GREEN)
+            } else {
+                ("Off · viewers can only watch", AMBER)
+            };
+            if setting_row(ui, "Allow remote control", desc, col, &mut a) {
+                let mut c = self.cfg.write().unwrap();
+                c.allow_control = a;
+                c.save();
+            }
+            ui.separator();
+
+            let mut auto = self.autostart;
+            if setting_row(ui, START_LABEL, "Open AccessNow automatically (minimized) when you log in", MUTED, &mut auto) {
+                match crate::install::set_autostart(auto) {
+                    Ok(()) => self.autostart = crate::install::is_installed(),
+                    Err(e) => self.flash(e, true),
+                }
+            }
+            ui.separator();
+
+            let mut awake = self.cfg.read().unwrap().keep_awake;
+            if setting_row(ui, "Keep this computer awake", "No sleep while AccessNow is open; the screen stays on while someone watches", MUTED, &mut awake) {
+                let mut c = self.cfg.write().unwrap();
+                c.keep_awake = awake;
+                c.save();
+            }
+
+            #[cfg(windows)]
+            if let Some(v) = self.lid_ac {
+                ui.separator();
+                let mut lid = v == 0;
+                if setting_row(ui, "Keep working with the lid closed", "Only while plugged in; on battery the laptop still sleeps", MUTED, &mut lid) {
+                    match crate::power::set_lid_action_ac(if lid { 0 } else { 1 }) {
+                        Ok(()) => self.lid_ac = crate::power::lid_action_ac(),
+                        Err(e) => self.flash(e, true),
+                    }
+                }
+            }
+        });
     }
 }
 
@@ -99,234 +491,57 @@ impl eframe::App for App {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
         let state = self.ui.lock().unwrap().clone();
-        let (id, password, allow) = {
+        let (id, password, allow, setup_done) = {
             let c = self.cfg.read().unwrap();
-            (c.id.clone(), c.password.clone(), c.allow_control)
+            (c.id.clone(), c.password.clone(), c.allow_control, c.setup_done)
         };
-        egui::CentralPanel::default().show(ui, |ui| {
-          egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            ui.add_space(6.0);
-            ui.heading(RichText::new("AccessNow").size(24.0).strong());
-            ui.label(RichText::new("Others can see and control this computer with the ID and password below.").weak());
-            ui.add_space(10.0);
-
-            // ---- first start: one-click setup of everything
-            if !self.cfg.read().unwrap().setup_done {
-                egui::Frame::group(ui.style())
-                    .inner_margin(12.0)
-                    .fill(Color32::from_rgb(23, 37, 84))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(RichText::new("Welcome! Set up AccessNow").size(17.0).strong());
-                        ui.label(RichText::new("Pick what you want, then press Finish. You can change all of this later below.").small());
-                        ui.add_space(4.0);
-                        ui.checkbox(&mut self.setup.0, "Share on the internet (free Cloudflare tunnel, no account, no cost)");
-                        ui.checkbox(&mut self.setup.1, format!("{START_LABEL} (so it is always reachable)"));
-                        ui.checkbox(&mut self.setup.2, "Keep this computer awake while AccessNow is open");
-                        ui.add_space(4.0);
-                        let b = egui::Button::new(RichText::new("Finish setup").color(Color32::WHITE).strong())
-                            .fill(Color32::from_rgb(37, 99, 235));
-                        if ui.add(b).clicked() {
-                            if self.setup.1 && !self.autostart {
-                                match crate::install::install() {
-                                    Ok(_) => self.autostart = true,
-                                    Err(e) => self.msg = e,
-                                }
-                            }
-                            let mut c = self.cfg.write().unwrap();
-                            c.tunnel = self.setup.0;
-                            c.keep_awake = self.setup.2;
-                            c.setup_done = true;
-                            c.save();
-                        }
-                    });
-                ui.add_space(10.0);
-            }
-
-            egui::Frame::group(ui.style()).inner_margin(12.0).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(RichText::new("YOUR ID").small().weak());
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(pretty_id(&id)).size(28.0).strong().monospace());
-                    self.copy_button(ui, &id, false);
-                });
-                ui.add_space(6.0);
-                ui.label(RichText::new("PASSWORD").small().weak());
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(&password).size(20.0).strong().monospace());
-                    self.copy_button(ui, &password, false);
-                    if ui.button("New").on_hover_text("Generate a new random password").clicked() {
-                        let _ = self.cfg.write().unwrap().set_password(&random_password());
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.new_pw).hint_text("set your own password").password(true).desired_width(170.0));
-                    if ui.button("Set").clicked() {
-                        match self.cfg.write().unwrap().set_password(self.new_pw.trim()) {
-                            Ok(()) => { self.msg = "Password saved".into(); self.new_pw.clear(); }
-                            Err(e) => self.msg = e,
-                        }
-                    }
-                });
-                if !self.msg.is_empty() { ui.label(RichText::new(&self.msg).small()); }
-            });
-
-            ui.add_space(10.0);
-            let (color, label) = match state.status.as_str() {
-                "online" => (Color32::from_rgb(34, 197, 94), "Ready – waiting for connections".to_string()),
-                "connecting" => (Color32::GRAY, "Connecting…".to_string()),
-                "offline" => (Color32::from_rgb(245, 158, 11), "Offline – retrying…".to_string()),
-                "error" => (Color32::from_rgb(239, 68, 68), format!("Error: {}", state.detail)),
-                s => (Color32::GRAY, s.to_string()),
-            };
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-                ui.painter().circle_filled(rect.center(), 6.0, color);
-                ui.label(label);
-            });
-
-            // ---- internet sharing ON / OFF (free Cloudflare tunnel)
-            if !state.relay_url.contains("127.0.0.1") {
-                // using your own relay server: the tunnel is not used
-            } else {
-                ui.add_space(8.0);
-                egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    let on = self.cfg.read().unwrap().tunnel;
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(16, 12)))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                    // ---- header
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Share on the internet").strong());
-                        let (txt, fill) = if on {
-                            ("ON  – tap to turn off", Color32::from_rgb(22, 163, 74))
-                        } else {
-                            ("OFF – tap to turn on", Color32::from_rgb(82, 82, 91))
-                        };
-                        let b = egui::Button::new(RichText::new(txt).color(Color32::WHITE).strong()).fill(fill);
-                        if ui.add(b).clicked() {
-                            let mut c = self.cfg.write().unwrap();
-                            c.tunnel = !on;
-                            c.save();
-                        }
+                        ui.label(RichText::new("AccessNow").size(24.0).strong());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let (txt, col) = match state.status.as_str() {
+                                "online" if !state.sessions.is_empty() => ("In use", AMBER),
+                                "online" => ("Ready", GREEN),
+                                "offline" => ("Offline · retrying", AMBER),
+                                "error" => ("Error", RED),
+                                _ => ("Starting…", MUTED),
+                            };
+                            pill(ui, txt, col);
+                        });
                     });
-                    let (txt, col) = match (on, state.tunnel.as_str()) {
-                        (false, _) => ("Off – only devices on the same Wi-Fi can connect.", Color32::GRAY),
-                        (true, "on") => ("On – reachable from anywhere with the address below.", Color32::from_rgb(34, 197, 94)),
-                        (true, "error") => ("Could not start – check the internet connection. Retrying…", Color32::from_rgb(239, 68, 68)),
-                        (true, _) => ("Starting… (a few seconds)", Color32::from_rgb(245, 158, 11)),
-                    };
-                    ui.label(RichText::new(txt).color(col).small());
-                    ui.label(RichText::new("Free Cloudflare tunnel – no account, no card, no cost.").small().weak());
-                });
-            }
-
-            ui.add_space(8.0);
-            ui.label(RichText::new("OPEN THE VIEWER (ANY BROWSER, PHONE OR LAPTOP)").small().weak());
-            let mut rows: Vec<(&str, String)> = Vec::new();
-            if let Some(p) = &state.public_url { rows.push(("Internet", p.clone())); }
-            if !state.relay_url.contains("127.0.0.1") { rows.push(("Relay", state.relay_url.clone())); }
-            for u in &state.lan { rows.push(("Same Wi-Fi", u.clone())); }
-            if rows.is_empty() { ui.label(RichText::new("…").weak()); }
-            for (tag, url) in rows {
-                let full = format!("{url}/?id={id}");
-                let showing = self.qr.as_ref().is_some_and(|(t, _)| *t == full);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{tag}:")).weak());
-                    self.copy_button(ui, &full, true);
-                    if ui.small_button(if showing { "Hide QR" } else { "QR" })
-                        .on_hover_text("Scan with your phone camera to open this address")
-                        .clicked()
-                    {
-                        self.qr = if showing { None } else { qr_texture(ui.ctx(), &full).map(|t| (full.clone(), t)) };
+                    ui.label(RichText::new("See and control this computer from your phone or another laptop.").size(12.5).color(MUTED));
+                    if state.status == "error" && !state.detail.is_empty() {
+                        ui.label(RichText::new(&state.detail).color(RED).size(12.5));
                     }
-                    if ui.small_button("Open").clicked() {
-                        ui.ctx().open_url(egui::OpenUrl::new_tab(&full));
-                    }
-                });
-                // the full address on its own line, wrapped and selectable
-                ui.add(egui::Label::new(RichText::new(&full).monospace().color(ui.visuals().hyperlink_color)).wrap());
-                if let Some((t, tex)) = &self.qr {
-                    if *t == full {
-                        ui.add(egui::Image::new((tex.id(), egui::vec2(220.0, 220.0))));
-                    }
-                }
-                ui.add_space(4.0);
-            }
-
-            ui.add_space(12.0);
-            if state.sessions.is_empty() {
-                ui.label(RichText::new("No one is connected.").weak());
-            } else {
-                ui.label(RichText::new(format!("{} viewer(s) connected and can see this screen", state.sessions.len()))
-                    .color(Color32::from_rgb(251, 191, 36)).strong());
-                for (_, ip, since) in &state.sessions {
-                    ui.label(format!("   {ip}  ·  {} min", since.elapsed().as_secs() / 60));
-                }
-            }
-
-            // ---- remote control switch (clear ON / OFF)
-            ui.add_space(12.0);
-            egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    let mut a = allow;
-                    if ui.checkbox(&mut a, RichText::new("Allow remote control").strong()).changed() {
-                        let mut c = self.cfg.write().unwrap();
-                        c.allow_control = a;
-                        c.save();
-                    }
-                    let (txt, col) = if allow {
-                        ("ON – viewers can use mouse and keyboard", Color32::from_rgb(34, 197, 94))
-                    } else {
-                        ("OFF – viewers can only watch", Color32::from_rgb(245, 158, 11))
-                    };
-                    ui.label(RichText::new(txt).color(col).small());
-                });
-
-                let mut auto = self.autostart;
-                if ui.checkbox(&mut auto, START_LABEL)
-                    .on_hover_text("Start AccessNow automatically (minimized) when you log in, so this computer is always reachable.")
-                    .changed()
-                {
-                    let r = crate::install::set_autostart(auto);
-                    match r {
-                        Ok(_) => self.autostart = crate::install::is_installed(),
-                        Err(e) => self.msg = e,
-                    }
-                }
-
-                let mut awake = self.cfg.read().unwrap().keep_awake;
-                if ui.checkbox(&mut awake, "Keep this computer awake while AccessNow is open")
-                    .on_hover_text("The computer will not go to sleep, so you can always reach it. The screen also stays on while someone is watching.")
-                    .changed()
-                {
-                    let mut c = self.cfg.write().unwrap();
-                    c.keep_awake = awake;
-                    c.save();
-                }
-
-                #[cfg(windows)]
-                if let Some(v) = self.lid_ac {
-                    let mut lid = v == 0;
-                    if ui.checkbox(&mut lid, "Keep working when the lid is closed (while plugged in)")
-                        .on_hover_text("Changes the Windows setting \"When I close the lid\" for plugged-in use. On battery the laptop still sleeps.")
-                        .changed()
-                    {
-                        match crate::power::set_lid_action_ac(if lid { 0 } else { 1 }) {
-                            Ok(()) => self.lid_ac = crate::power::lid_action_ac(),
-                            Err(e) => self.msg = e,
+                    if let Some((m, err, at)) = &self.msg {
+                        if at.elapsed() < Duration::from_secs(4) {
+                            ui.label(RichText::new(m).color(if *err { RED } else { GREEN }).size(12.5));
                         }
                     }
-                }
-            });
+                    ui.add_space(10.0);
 
-            ui.add_space(6.0);
-            let btn = egui::Button::new(RichText::new("Disconnect everyone").color(Color32::WHITE))
-                .fill(Color32::from_rgb(185, 28, 28));
-            if ui.add_enabled(!state.sessions.is_empty(), btn).clicked() {
-                let _ = self.kill.send(());
-            }
-            ui.add_space(4.0);
-            ui.label(RichText::new("Closing this window stops sharing completely: no one can see or control this computer until you open AccessNow again.").small().weak());
-          });
-        });
+                    if !setup_done {
+                        self.welcome_card(ui);
+                    }
+                    self.access_card(ui, &id, &password);
+                    ui.add_space(12.0);
+                    self.connect_card(ui, &state, &id);
+                    ui.add_space(12.0);
+                    self.sessions_card(ui, &state);
+                    ui.add_space(12.0);
+                    self.settings_card(ui, allow);
+                    ui.add_space(10.0);
+                    ui.add(egui::Label::new(
+                        RichText::new("Closing this window stops sharing completely: nobody can see or control this computer until you open AccessNow again.")
+                            .size(11.5)
+                            .color(MUTED),
+                    ).wrap());
+                    ui.add_space(6.0);
+                });
+            });
     }
 }

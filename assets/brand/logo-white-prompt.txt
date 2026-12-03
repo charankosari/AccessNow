@@ -1,0 +1,4 @@
+Generated using the built-in image_gen tool.
+Final version: white logo on charcoal background. Transparent attempts contained edge artifacts.
+
+Recolor the attached AccessNow logo. Keep the original exact screen and pointer symbol and AccessNow typography, proportions, kerning and composition. Render ALL logo artwork in pure solid white #FFFFFF on a perfectly uniform solid charcoal #151515 background. The whole canvas must have the same flat charcoal background including inside the screen and inside letter counters. Absolutely clean smooth vector-like contours and solid opaque fills. No transparency, no texture, no speckles, no noise, no distressed edges, no shadow, no gradient. Change only colors from original to white on charcoal. Preserve exact text AccessNow.

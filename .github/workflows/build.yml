@@ -1,8 +1,9 @@
 name: build
 
+# Builds only when useful: a release tag (v1.2.3), a pull request, or the "Run workflow" button.
+# Downloads of released files never run Actions.
 on:
   push:
-    branches: ["**"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
