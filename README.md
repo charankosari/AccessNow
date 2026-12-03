@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark-bg.png">
+    <img src="assets/banner-light-bg.png" alt="AccessNow" height="72">
+  </picture>
+</p>
+
 # AccessNow – self-hosted remote desktop (Rust)
 
 See and control a Windows or Linux computer from **any browser**: another laptop, a phone or a tablet.
@@ -147,3 +154,6 @@ Releases are built by GitHub Actions when a `v*` tag is pushed.
 | `src/power.rs` | keep awake while open, lid-close option (Windows) |
 | `src/install.rs` | per-user install + autostart (Windows Run key / XDG autostart) |
 | `web/` | viewer (HTML/CSS/JS, embedded into the binary) |
+| `assets/` | logo and icons; `python assets/make_assets.py assets/logo-source.png .` regenerates them all |
+| `installer/` | Windows setup wizard (Inno Setup) |
+| `build.rs` | puts the icon into `accessnow.exe` |

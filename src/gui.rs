@@ -167,14 +167,22 @@ pub struct App {
     change_pw: bool,
     /// also list the less likely same-network addresses (VPN, virtual adapters)
     more_lan: bool,
+    /// the AccessNow wordmark for the header
+    logo: egui::TextureHandle,
 }
+
+// Logo artwork, pre-converted to raw RGBA by the asset script (no image decoder needed).
+const WINDOW_ICON: &[u8] = include_bytes!("../assets/window-icon-64.rgba");
+const HEADER_LOGO: &[u8] = include_bytes!("../assets/header-logo.rgba");
+const HEADER_LOGO_SIZE: [usize; 2] = [349, 64];
 
 pub fn run(cfg: Arc<RwLock<Config>>, ui: Shared, kill: tokio::sync::broadcast::Sender<()>, minimized: bool) -> Result<(), String> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("AccessNow")
             .with_inner_size([480.0, 780.0])
-            .with_min_inner_size([400.0, 480.0]),
+            .with_min_inner_size([400.0, 480.0])
+            .with_icon(egui::IconData { rgba: WINDOW_ICON.to_vec(), width: 64, height: 64 }),
         ..Default::default()
     };
     eframe::run_native(
@@ -182,7 +190,13 @@ pub fn run(cfg: Arc<RwLock<Config>>, ui: Shared, kill: tokio::sync::broadcast::S
         opts,
         Box::new(move |cc| {
             apply_theme(&cc.egui_ctx);
+            let logo = cc.egui_ctx.load_texture(
+                "logo",
+                egui::ColorImage::from_rgba_unmultiplied(HEADER_LOGO_SIZE, HEADER_LOGO),
+                egui::TextureOptions::LINEAR,
+            );
             Ok(Box::new(App {
+                logo,
                 cfg,
                 ui,
                 kill,
@@ -501,7 +515,9 @@ impl eframe::App for App {
                 egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                     // ---- header
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("AccessNow").size(24.0).strong());
+                        let h = 30.0;
+                        let w = h * HEADER_LOGO_SIZE[0] as f32 / HEADER_LOGO_SIZE[1] as f32;
+                        ui.add(egui::Image::new((self.logo.id(), egui::vec2(w, h))));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let (txt, col) = match state.status.as_str() {
                                 "online" if !state.sessions.is_empty() => ("In use", AMBER),

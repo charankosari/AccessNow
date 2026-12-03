@@ -1,0 +1,4 @@
+Generated with built-in image_gen tool.
+Requested artwork color: #F2F4F3.
+
+Edit this approved AccessNow logo with one color-only change: recolor all white artwork (both the screen-and-pointer symbol and the AccessNow wordmark) to the specific soft off-white color hex #F2F4F3, RGB (242,244,243). Keep exactly the same charcoal background. Preserve the icon shape, pointer, typography, text AccessNow, letterforms, kerning, spacing, layout, proportions and canvas dimensions. Flat solid soft off-white fills, clean smooth crisp edges. No additional elements, no texture, no shadows, no gradient. The only change is white ink to #F2F4F3.
