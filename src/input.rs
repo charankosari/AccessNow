@@ -1,0 +1,277 @@
+//! Mouse / keyboard injection and clipboard, on one dedicated thread
+//! (the OS input APIs are happiest when used from a single thread).
+use enigo::{Axis, Button, Direction, Enigo, Key, Keyboard, Mouse, Settings};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{mpsc, Arc};
+use std::time::Duration;
+use tokio::sync::oneshot;
+use tracing::warn;
+
+use crate::capture::Geom;
+
+pub enum Cmd {
+    Move(i32, i32),
+    Button(u8, bool),
+    Scroll(i32, i32),
+    Key(String, String, bool),
+    Text(String),
+    ReleaseAll,
+    ClipGet(oneshot::Sender<Result<String, String>>),
+    ClipSet(String, oneshot::Sender<Result<(), String>>),
+}
+
+#[derive(Clone)]
+pub struct InputHandle {
+    tx: mpsc::Sender<Cmd>,
+    cursor: Arc<AtomicI64>,
+}
+
+impl InputHandle {
+    pub fn send(&self, c: Cmd) {
+        let _ = self.tx.send(c);
+    }
+
+    pub fn to_abs(geom: &Geom, nx: f64, ny: f64) -> (i32, i32) {
+        let nx = nx.clamp(0.0, 1.0);
+        let ny = ny.clamp(0.0, 1.0);
+        (
+            geom.left + (nx * (geom.width.max(1) - 1) as f64).round() as i32,
+            geom.top + (ny * (geom.height.max(1) - 1) as f64).round() as i32,
+        )
+    }
+
+    /// Cursor normalized to the given monitor, or None if it is elsewhere.
+    pub fn cursor(&self, geom: &Geom) -> Option<(f64, f64)> {
+        let v = self.cursor.load(Ordering::Relaxed);
+        if v == i64::MIN || geom.width == 0 {
+            return None;
+        }
+        let x = (v >> 32) as i32;
+        let y = v as i32;
+        let nx = (x - geom.left) as f64 / (geom.width.max(2) - 1) as f64;
+        let ny = (y - geom.top) as f64 / (geom.height.max(2) - 1) as f64;
+        if (0.0..=1.0).contains(&nx) && (0.0..=1.0).contains(&ny) {
+            Some(((nx * 1e5).round() / 1e5, (ny * 1e5).round() / 1e5))
+        } else {
+            None
+        }
+    }
+}
+
+pub fn spawn() -> InputHandle {
+    let (tx, rx) = mpsc::channel::<Cmd>();
+    let cursor = Arc::new(AtomicI64::new(i64::MIN));
+    let cur2 = cursor.clone();
+    std::thread::Builder::new()
+        .name("input".into())
+        .spawn(move || run(rx, cur2))
+        .expect("input thread");
+    InputHandle { tx, cursor }
+}
+
+fn run(rx: mpsc::Receiver<Cmd>, cursor: Arc<AtomicI64>) {
+    let mut enigo = match Enigo::new(&Settings::default()) {
+        Ok(e) => Some(e),
+        Err(e) => {
+            warn!("input injection unavailable: {e}");
+            None
+        }
+    };
+    let mut clip: Option<arboard::Clipboard> = None;
+    let mut held: HashMap<String, Key> = HashMap::new();
+    let mut buttons: Vec<Button> = Vec::new();
+    loop {
+        let cmd = match rx.recv_timeout(Duration::from_millis(25)) {
+            Ok(c) => Some(c),
+            Err(mpsc::RecvTimeoutError::Timeout) => None,
+            Err(_) => break,
+        };
+        if let Some(cmd) = cmd {
+            match cmd {
+                Cmd::ClipGet(reply) => {
+                    let r = clipboard(&mut clip).and_then(|c| c.get_text().map_err(|e| e.to_string()));
+                    let _ = reply.send(r);
+                }
+                Cmd::ClipSet(text, reply) => {
+                    let r = clipboard(&mut clip).and_then(|c| c.set_text(text).map_err(|e| e.to_string()));
+                    let _ = reply.send(r);
+                }
+                other => {
+                    if let Some(e) = enigo.as_mut() {
+                        if let Err(err) = apply(e, other, &mut held, &mut buttons) {
+                            warn!("input: {err}");
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(pos) = location(enigo.as_ref()) {
+            cursor.store(((pos.0 as i64) << 32) | (pos.1 as u32 as i64), Ordering::Relaxed);
+        }
+    }
+}
+
+fn clipboard(c: &mut Option<arboard::Clipboard>) -> Result<&mut arboard::Clipboard, String> {
+    if c.is_none() {
+        *c = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
+    }
+    Ok(c.as_mut().unwrap())
+}
+
+fn apply(e: &mut Enigo, cmd: Cmd, held: &mut HashMap<String, Key>, buttons: &mut Vec<Button>) -> Result<(), String> {
+    match cmd {
+        Cmd::Move(x, y) => move_to(e, x, y)?,
+        Cmd::Button(b, down) => {
+            let btn = match b {
+                1 => Button::Middle,
+                2 => Button::Right,
+                3 => Button::Back,
+                4 => Button::Forward,
+                _ => Button::Left,
+            };
+            e.button(btn, if down { Direction::Press } else { Direction::Release }).map_err(|x| x.to_string())?;
+            if down {
+                buttons.push(btn);
+            } else {
+                buttons.retain(|b| *b != btn);
+            }
+        }
+        Cmd::Scroll(dx, dy) => {
+            // dy > 0 means "scroll down" (same sign as the browser's deltaY)
+            if dy != 0 {
+                e.scroll(dy, Axis::Vertical).map_err(|x| x.to_string())?;
+            }
+            if dx != 0 {
+                e.scroll(dx, Axis::Horizontal).map_err(|x| x.to_string())?;
+            }
+        }
+        Cmd::Key(code, key, down) => {
+            if down {
+                if let Some(k) = resolve(&code, &key) {
+                    e.key(k, Direction::Press).map_err(|x| x.to_string())?;
+                    held.insert(code, k);
+                }
+            } else if let Some(k) = held.remove(&code).or_else(|| resolve(&code, &key)) {
+                e.key(k, Direction::Release).map_err(|x| x.to_string())?;
+            }
+        }
+        Cmd::Text(t) => {
+            for line in t.replace('\r', "").split_inclusive('\n') {
+                let body = line.strip_suffix('\n');
+                let text = body.unwrap_or(line);
+                if !text.is_empty() {
+                    e.text(text).map_err(|x| x.to_string())?;
+                }
+                if body.is_some() {
+                    e.key(Key::Return, Direction::Click).map_err(|x| x.to_string())?;
+                }
+            }
+        }
+        Cmd::ReleaseAll => {
+            for (_, k) in held.drain() {
+                let _ = e.key(k, Direction::Release);
+            }
+            for b in buttons.drain(..) {
+                let _ = e.button(b, Direction::Release);
+            }
+        }
+        Cmd::ClipGet(_) | Cmd::ClipSet(..) => {}
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------ platform ---
+#[cfg(windows)]
+fn move_to(_e: &mut Enigo, x: i32, y: i32) -> Result<(), String> {
+    // SetCursorPos understands the whole virtual desktop (all monitors).
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::SetCursorPos(x, y) };
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn move_to(e: &mut Enigo, x: i32, y: i32) -> Result<(), String> {
+    e.move_mouse(x, y, enigo::Coordinate::Abs).map_err(|x| x.to_string())
+}
+
+#[cfg(windows)]
+fn location(_e: Option<&Enigo>) -> Option<(i32, i32)> {
+    let mut p = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+    let ok = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) };
+    (ok != 0).then_some((p.x, p.y))
+}
+
+#[cfg(not(windows))]
+fn location(e: Option<&Enigo>) -> Option<(i32, i32)> {
+    e?.location().ok()
+}
+
+
+/// Browser `KeyboardEvent.code` -> key on the host. Keys are mapped by their
+/// physical position so the host's own layout and modifiers decide the char.
+#[cfg(windows)]
+fn resolve(code: &str, key: &str) -> Option<Key> {
+    let vk: u32 = match code {
+        c if c.len() == 4 && c.starts_with("Key") => c.as_bytes()[3] as u32, // 'A'..'Z'
+        c if c.len() == 6 && c.starts_with("Digit") => c.as_bytes()[5] as u32, // '0'..'9'
+        c if c.len() == 7 && c.starts_with("Numpad") && c.as_bytes()[6].is_ascii_digit() => 0x60 + (c.as_bytes()[6] - b'0') as u32,
+        c if c.starts_with('F') && c[1..].parse::<u32>().map(|n| (1..=24).contains(&n)).unwrap_or(false) => 0x6F + c[1..].parse::<u32>().unwrap(),
+        "Backspace" => 0x08, "Tab" => 0x09, "Enter" | "NumpadEnter" => 0x0D,
+        "ShiftLeft" => 0xA0, "ShiftRight" => 0xA1, "ControlLeft" => 0xA2, "ControlRight" => 0xA3,
+        "AltLeft" => 0xA4, "AltRight" => 0xA5, "Pause" => 0x13, "CapsLock" => 0x14, "Escape" => 0x1B,
+        "Space" => 0x20, "PageUp" => 0x21, "PageDown" => 0x22, "End" => 0x23, "Home" => 0x24,
+        "ArrowLeft" => 0x25, "ArrowUp" => 0x26, "ArrowRight" => 0x27, "ArrowDown" => 0x28,
+        "PrintScreen" => 0x2C, "Insert" => 0x2D, "Delete" => 0x2E,
+        "MetaLeft" | "OSLeft" => 0x5B, "MetaRight" | "OSRight" => 0x5C, "ContextMenu" => 0x5D,
+        "NumpadMultiply" => 0x6A, "NumpadAdd" => 0x6B, "NumpadSubtract" => 0x6D, "NumpadDecimal" => 0x6E,
+        "NumpadDivide" => 0x6F, "NumLock" => 0x90, "ScrollLock" => 0x91,
+        "AudioVolumeMute" => 0xAD, "AudioVolumeDown" => 0xAE, "AudioVolumeUp" => 0xAF,
+        "MediaTrackNext" => 0xB0, "MediaTrackPrevious" => 0xB1, "MediaPlayPause" => 0xB3,
+        "Semicolon" => 0xBA, "Equal" => 0xBB, "Comma" => 0xBC, "Minus" => 0xBD, "Period" => 0xBE,
+        "Slash" => 0xBF, "Backquote" => 0xC0, "BracketLeft" => 0xDB, "Backslash" => 0xDC,
+        "BracketRight" => 0xDD, "Quote" => 0xDE, "IntlBackslash" => 0xE2,
+        _ => {
+            let mut ch = key.chars();
+            return match (ch.next(), ch.next()) {
+                (Some(c), None) => Some(Key::Unicode(c)),
+                _ => None,
+            };
+        }
+    };
+    Some(Key::Other(vk))
+}
+
+#[cfg(not(windows))]
+fn resolve(code: &str, key: &str) -> Option<Key> {
+    // X11 keysyms
+    let ks: u32 = match code {
+        c if c.len() == 4 && c.starts_with("Key") => c.as_bytes()[3].to_ascii_lowercase() as u32,
+        c if c.len() == 6 && c.starts_with("Digit") => c.as_bytes()[5] as u32,
+        c if c.len() == 7 && c.starts_with("Numpad") && c.as_bytes()[6].is_ascii_digit() => 0xFFB0 + (c.as_bytes()[6] - b'0') as u32,
+        c if c.starts_with('F') && c[1..].parse::<u32>().map(|n| (1..=24).contains(&n)).unwrap_or(false) => 0xFFBD + c[1..].parse::<u32>().unwrap(),
+        "Backspace" => 0xFF08, "Tab" => 0xFF09, "Enter" => 0xFF0D, "NumpadEnter" => 0xFF8D,
+        "Pause" => 0xFF13, "ScrollLock" => 0xFF14, "Escape" => 0xFF1B, "Home" => 0xFF50,
+        "ArrowLeft" => 0xFF51, "ArrowUp" => 0xFF52, "ArrowRight" => 0xFF53, "ArrowDown" => 0xFF54,
+        "PageUp" => 0xFF55, "PageDown" => 0xFF56, "End" => 0xFF57, "PrintScreen" => 0xFF61,
+        "Insert" => 0xFF63, "ContextMenu" => 0xFF67, "NumLock" => 0xFF7F, "Delete" => 0xFFFF,
+        "NumpadMultiply" => 0xFFAA, "NumpadAdd" => 0xFFAB, "NumpadSubtract" => 0xFFAD,
+        "NumpadDecimal" => 0xFFAE, "NumpadDivide" => 0xFFAF,
+        "ShiftLeft" => 0xFFE1, "ShiftRight" => 0xFFE2, "ControlLeft" => 0xFFE3, "ControlRight" => 0xFFE4,
+        "CapsLock" => 0xFFE5, "AltLeft" => 0xFFE9, "AltRight" => 0xFFEA,
+        "MetaLeft" | "OSLeft" => 0xFFEB, "MetaRight" | "OSRight" => 0xFFEC,
+        "AudioVolumeDown" => 0x1008FF11, "AudioVolumeMute" => 0x1008FF12, "AudioVolumeUp" => 0x1008FF13,
+        "MediaPlayPause" => 0x1008FF14, "MediaTrackPrevious" => 0x1008FF16, "MediaTrackNext" => 0x1008FF17,
+        "Space" => 0x20, "Minus" => '-' as u32, "Equal" => '=' as u32, "BracketLeft" => '[' as u32,
+        "BracketRight" => ']' as u32, "Backslash" | "IntlBackslash" => '\\' as u32, "Semicolon" => ';' as u32,
+        "Quote" => '\'' as u32, "Comma" => ',' as u32, "Period" => '.' as u32, "Slash" => '/' as u32,
+        "Backquote" => '`' as u32,
+        _ => {
+            let mut ch = key.chars();
+            return match (ch.next(), ch.next()) {
+                (Some(c), None) => Some(Key::Unicode(c)),
+                _ => None,
+            };
+        }
+    };
+    Some(Key::Other(ks))
+}

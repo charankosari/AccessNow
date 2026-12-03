@@ -1,0 +1,149 @@
+# AccessNow – self-hosted remote desktop (Rust)
+
+See and control a Windows or Linux computer from **any browser**: another laptop, a phone or a tablet.
+Install the app on the computer you want to control. On the other device you only open a web page,
+so there is nothing to install there. You can also add the page to the home screen as an app.
+
+```
+ ┌──────────────── computer to control ───────────────┐          ┌──── your phone / laptop ────┐
+ │  accessnow.exe  (one Rust binary)                  │          │  any browser                │
+ │   • screen capture → changed regions → JPEG        │◀── WS ──▶│  http(s)://…/?id=123456789  │
+ │   • mouse / keyboard / clipboard injection         │          │  canvas + touch/mouse/keys  │
+ │   • built-in relay + web viewer (port 8080)        │          └─────────────────────────────┘
+ │   • optional public https tunnel                   │
+ └────────────────────────────────────────────────────┘
+          ▲  (or: agent dials OUT to your own relay on a VPS: works behind any NAT/firewall)
+```
+
+**Free to use, no account needed, MIT licensed.** Internet access goes through Cloudflare's free quick tunnel,
+which needs no sign-up and costs nothing.
+
+## Quick start (for everyone)
+
+1. On the computer you want to control, download **`AccessNow-Setup.exe`** from the **Releases** page and open it.
+   - Windows may show *"Windows protected your PC"* because the file isn't code-signed. Click **More info → Run anyway**.
+2. Follow the setup wizard: **Welcome → License → choose options → Install → Finish**.
+   - Options: share on the internet (free Cloudflare tunnel, downloaded during setup with a progress bar),
+     start at login, keep the computer awake, desktop shortcut.
+   - No admin rights are needed. Uninstall it from **Settings → Apps → AccessNow**.
+   - When AccessNow opens, Windows Firewall may ask about network access. Click **Allow**.
+   - Prefer no installer? Download `accessnow-windows-x64.exe` instead and double-click it. A **Welcome** card in the
+     window then sets up the same things with one click. On Linux, use `accessnow-linux-x64` the same way.
+3. On your phone or another laptop, press **QR** next to *Internet* (or *Same Wi-Fi*) in the window and scan it,
+   then enter the **ID** and **password** shown in the window. You're in.
+   - If port 8080 is blocked (for example by a VPN), the app picks the next free port and shows it.
+
+Everything can be changed later in the window: **Share on the internet ON/OFF**, **Start with Windows**,
+**Allow remote control**, **Keep awake**. From the command line, `accessnow.exe --install` does the same as
+*Start with Windows*.
+
+### From anywhere on the internet (no server needed)
+
+Press **Share on the internet: ON / OFF** in the window (or start once with `accessnow.exe --tunnel`).
+The switch works instantly and is remembered. When it is OFF, no tunnel process runs and only the same Wi-Fi works.
+This uses Cloudflare's free *quick tunnel*: no account, no sign-up, no card, no charges and no time limit.
+This creates a free `https://<random>.trycloudflare.com` address (shown in the window as *Internet*).
+It downloads Cloudflare's `cloudflared` the first time. Open that address from anywhere.
+The address changes every time the app restarts. For a permanent address, use your own relay (below).
+
+### Fixed address on your own (sub)domain – free Cloudflare Tunnel
+
+Cloudflare Tunnels cost nothing (free Cloudflare account). The only requirement is that the domain's DNS
+is managed by Cloudflare (free plan).
+1. In the Cloudflare dashboard: **Zero Trust → Networks → Tunnels → Create a tunnel** (type *Cloudflared*), name it.
+2. Copy the token from the install command it shows (the long text after `--token`).
+3. **Public hostname**: subdomain e.g. `remote`, your domain, service `HTTP` → `localhost:8090`
+   (the port shown in the AccessNow window).
+4. On the computer, once:
+   `accessnow.exe --port 8090 --tunnel-token <TOKEN> --public-url https://remote.yourdomain.com`
+   These settings are saved, so autostart (`--install`) brings the same address back after every reboot.
+
+### Staying reachable / stopping
+- While AccessNow is open the computer does not go to sleep (and the screen stays on while someone watches).
+  Turn it off in the window or with `--allow-sleep`. Optional: *Keep working when the lid is closed (while plugged in)*.
+- **Closing the window stops everything**: viewers are disconnected and the internet address goes offline.
+
+### Your own relay (permanent address, many computers)
+
+Run the relay on any always-on machine or VPS (it needs no GUI libraries):
+```
+docker build -t accessnow-relay .
+docker run -d -p 8080:8080 -e ACCESSNOW_RELAY_KEY=pick-a-secret accessnow-relay
+```
+Put HTTPS in front of it (Caddy / nginx / Cloudflare), then on each computer:
+```
+accessnow.exe --relay https://remote.example.com --relay-key pick-a-secret
+```
+Agents dial out to the relay, so the controlled computers need **no port forwarding**.
+Open `https://remote.example.com` on any device and enter the ID of the computer you want.
+
+## Linux
+
+Same binary, same options (`./accessnow`, `./accessnow --install`, `--tunnel`, `--relay …`).
+- Use an **X11 / Xorg session** for full control. On Wayland, screen capture asks for permission through the
+  desktop portal, and input injection depends on the compositor.
+- Clipboard and keyboard use X11. A window appears when `DISPLAY` is set. Otherwise it runs headless and
+  prints the ID and password.
+- Build dependencies (Debian/Ubuntu):
+  `sudo apt install build-essential pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev libdbus-1-dev libgbm-dev libegl-dev libgl-dev libwayland-dev libxkbcommon-dev`
+  then `cargo build --release`. The included GitHub Actions workflow builds Windows and Linux binaries on every push.
+
+## Using the viewer
+
+| Desktop browser | Phone / tablet |
+|---|---|
+| Mouse, wheel and keyboard work as on the remote machine. | **Trackpad mode** (default): drag = move pointer, tap = click, tap-then-drag = drag, long-press or two-finger tap = right-click, two-finger drag = scroll, pinch = zoom (view follows the pointer). |
+| ⛶ Full screen also captures Alt+Tab / Win keys (Chrome/Edge). | **Direct touch** mode: tap exactly where you want to click. |
+| **Keys** menu: Alt+Tab, Win+D, Task Manager, Ctrl+C/V, F1–F12… | ⌨ opens the phone keyboard plus a bar with Ctrl/Alt/Shift/Win (sticky), Esc, Tab, arrows… Three-finger tap also toggles it. |
+| 📋 Clipboard: send text to the remote clipboard, type it, or fetch the remote clipboard. | Quality: *Fast* for mobile data, *Sharp* for reading small text. |
+
+*Remember on this device* stores a derived key, not your password, so next time one tap connects.
+
+## Options
+
+```
+accessnow [--relay URL|local] [--port 8080] [--tunnel | --no-tunnel] [--relay-key KEY]
+          [--tunnel-token TOKEN --public-url https://remote.example.com] [--allow-sleep | --keep-awake]
+          [--password PW | --new-password] [--name NAME] [--view-only | --allow-control]
+          [--headless] [--minimized] [--show] [--install | --uninstall] [--config FILE]
+accessnow relay [--host 0.0.0.0] [--port 8080] [--agent-key KEY]
+```
+Settings are saved in `%APPDATA%\AccessNow\config.json` (Windows) or `~/.config/accessnow/config.json` (Linux).
+
+## Security
+
+- **The password never crosses the network.** The computer sends a random challenge and the viewer answers
+  with HMAC-SHA256 over a key derived from the password. The relay cannot learn the password.
+- After 5 wrong passwords, logins are locked with exponential back-off.
+- The window always shows who is connected. You can **Disconnect everyone** or switch to **view only**.
+- With `--relay-key`, strangers cannot register their machines on your relay.
+- Video is not end-to-end encrypted beyond the transport. **Use HTTPS** (the `--tunnel` option or your relay behind TLS)
+  whenever you go over the internet. Plain `http://` is fine only on your own Wi-Fi.
+- Anyone with the ID and password can control the computer. Use a strong permanent password if you enable autostart.
+
+## Known limits
+
+- Windows: the login screen / UAC prompts (secure desktop) can't be captured or controlled by a normal user
+  process. Run as administrator to control elevated windows. Ctrl+Alt+Del cannot be injected.
+- No audio or file transfer yet. Paste text through the clipboard dialog instead.
+- Screen capture uses GDI on Windows (about 15–30 fps for 1080p, less on very large monitors).
+  DXGI capture is the next performance step.
+
+## Contributing
+
+Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md): `cargo run --release` is all you need.
+Releases are built by GitHub Actions when a `v*` tag is pushed.
+
+## How it works (code map)
+
+| File | What it does |
+|---|---|
+| `src/main.rs` | CLI, starts relay/agent, window or headless mode |
+| `src/relay.rs` | axum server: web viewer, agent registry, viewer⇄agent byte pipe |
+| `src/agent.rs` | relay connection, auth, per-viewer session, frame pacing (ack-based flow control), tunnel |
+| `src/capture.rs` | xcap capture → SIMD resize → dirty-region detection → JPEG (sharp 4:4:4 refresh when idle) |
+| `src/input.rs` | enigo / Win32 input thread, layout-independent key mapping, clipboard |
+| `src/gui.rs` | egui window: ID, password, status, sessions |
+| `src/power.rs` | keep awake while open, lid-close option (Windows) |
+| `src/install.rs` | per-user install + autostart (Windows Run key / XDG autostart) |
+| `web/` | viewer (HTML/CSS/JS, embedded into the binary) |

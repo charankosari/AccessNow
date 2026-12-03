@@ -1,0 +1,47 @@
+[package]
+name = "accessnow"
+version = "0.1.0"
+description = "Self-hosted remote desktop: see and control your computer from any browser"
+license = "MIT"
+edition = "2024"
+
+[features]
+default = ["agent"]
+# Everything needed on the computer being controlled. Build the relay alone
+# (e.g. for a VPS / Docker) with: cargo build --release --no-default-features
+agent = ["dep:arboard", "dep:eframe", "dep:enigo", "dep:fast_image_resize", "dep:jpeg-encoder",
+         "dep:ureq", "dep:xcap", "dep:local-ip-address", "dep:qrcode"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[dependencies]
+arboard = { version = "3.7.0", optional = true }
+axum = { version = "0.8.9", features = ["ws"] }
+clap = { version = "4.6.10", features = ["derive", "env"] }
+dirs = "7.0.0"
+eframe = { version = "0.38.0", optional = true, default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+enigo = { version = "0.6.1", optional = true }
+fast_image_resize = { version = "6.2.0", optional = true }
+futures-util = "0.3.34"
+hex = "0.4.3"
+hmac = "0.13.0"
+jpeg-encoder = { version = "0.7.1", optional = true, features = ["simd"] }
+local-ip-address = { version = "0.6.13", optional = true }
+qrcode = { version = "0.15.0", default-features = false, optional = true }
+rand = "0.10.4"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.3"
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
+tracing = "0.1.44"
+tracing-subscriber = "0.3.23"
+ureq = { version = "3.5.2", optional = true }
+xcap = { version = "0.9.11", optional = true }
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_UI_HiDpi", "Win32_System_Console", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Power"] }

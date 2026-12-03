@@ -1,0 +1,734 @@
+'use strict';
+/* AccessNow web viewer – works in any modern desktop or mobile browser. */
+
+// ====================================================================
+// SHA-256 / HMAC (pure JS so it also works on plain http:// LAN pages,
+// where crypto.subtle is unavailable)
+// ====================================================================
+const K256 = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]);
+
+function sha256(data) {
+  const len = data.length;
+  const padLen = (((len + 9) + 63) >> 6) << 6;
+  const m = new Uint8Array(padLen);
+  m.set(data);
+  m[len] = 0x80;
+  const dv = new DataView(m.buffer);
+  dv.setUint32(padLen - 8, Math.floor(len / 0x20000000));
+  dv.setUint32(padLen - 4, (len << 3) >>> 0);
+  const H = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+  const W = new Uint32Array(64);
+  for (let off = 0; off < padLen; off += 64) {
+    for (let i = 0; i < 16; i++) W[i] = dv.getUint32(off + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const a = W[i - 15], b = W[i - 2];
+      const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3);
+      const s1 = ((b >>> 17) | (b << 15)) ^ ((b >>> 19) | (b << 13)) ^ (b >>> 10);
+      W[i] = (W[i - 16] + s0 + W[i - 7] + s1) | 0;
+    }
+    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + S1 + ch + K256[i] + W[i]) | 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (S0 + maj) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    H[0] += a; H[1] += b; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;
+  }
+  const out = new Uint8Array(32);
+  const ov = new DataView(out.buffer);
+  for (let i = 0; i < 8; i++) ov.setUint32(i * 4, H[i]);
+  return out;
+}
+
+function concat(a, b) { const r = new Uint8Array(a.length + b.length); r.set(a); r.set(b, a.length); return r; }
+function hmacSha256(key, msg) {
+  if (key.length > 64) key = sha256(key);
+  const k = new Uint8Array(64); k.set(key);
+  const ipad = k.map(x => x ^ 0x36), opad = k.map(x => x ^ 0x5c);
+  return sha256(concat(opad, sha256(concat(ipad, msg))));
+}
+const enc = new TextEncoder();
+const toHex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+const fromHex = s => new Uint8Array((s.match(/../g) || []).map(h => parseInt(h, 16)));
+const deriveKey = (salt, pw) => sha256(enc.encode(salt + ':' + pw));
+
+if (typeof module !== 'undefined') module.exports = { sha256, hmacSha256, toHex, deriveKey };
+if (typeof document === 'undefined') { /* loaded by a test runner */ } else {
+
+// ====================================================================
+// Helpers & state
+// ====================================================================
+const $ = id => document.getElementById(id);
+const isTouch = matchMedia('(pointer: coarse)').matches;          // phone / tablet
+const hasTouch = isTouch || navigator.maxTouchPoints > 0;         // also touch-screen laptops
+const S = {
+  ws: null, id: '', pw: '', key: null, salt: '', name: '', connected: false, wantClose: false,
+  cw: 0, ch: 0, zoom: 1, panX: 0, panY: 0, fit: 1,
+  cursor: { x: 0.5, y: 0.5, visible: false }, localMoveAt: 0,
+  monitors: [], monitor: 0, control: true, rightNext: false, autoSharp: false,
+  stats: { frames: 0, bytes: 0, rtt: 0 },
+  sticky: new Set(),
+};
+window.AccessNow = S; // handy for debugging from the browser console
+const canvas = $('screen');
+const g2d = canvas.getContext('2d', { alpha: false, desynchronized: true });
+const stage = $('stage'), view = $('view'), rcursor = $('rcursor');
+
+function send(obj) {
+  if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj));
+}
+function toast(msg, ms = 2500) {
+  const t = $('toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.hidden = true, ms);
+}
+const cleanId = s => (s || '').replace(/\D/g, '');
+const prettyId = s => cleanId(s).replace(/(\d{3})(?=\d)/g, '$1 ');
+
+// ====================================================================
+// Home screen: recent devices, connect form
+// ====================================================================
+const store = {
+  get recent() { try { return JSON.parse(localStorage.getItem('an_recent') || '[]'); } catch { return []; } },
+  set recent(v) { localStorage.setItem('an_recent', JSON.stringify(v.slice(0, 12))); },
+  get server() { return localStorage.getItem('an_server') || ''; },
+  set server(v) { v ? localStorage.setItem('an_server', v) : localStorage.removeItem('an_server'); },
+};
+
+function renderRecent() {
+  const list = store.recent;
+  $('recentWrap').hidden = !list.length;
+  const ul = $('recent'); ul.innerHTML = '';
+  for (const r of list) {
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="n"></span><button class="x" title="Forget">✕</button>';
+    li.querySelector('.n').innerHTML = `<b></b><small></small>`;
+    li.querySelector('b').textContent = r.name || 'Computer';
+    li.querySelector('small').textContent = prettyId(r.id) + (r.key ? ' · password saved' : '');
+    li.onclick = () => {
+      $('devId').value = prettyId(r.id);
+      $('devPw').value = '';
+      if (r.key) connect(r.id, '', r); else $('devPw').focus();
+    };
+    li.querySelector('.x').onclick = e => {
+      e.stopPropagation();
+      store.recent = store.recent.filter(x => x.id !== r.id);
+      renderRecent();
+    };
+    ul.appendChild(li);
+  }
+}
+
+$('connectForm').onsubmit = e => {
+  e.preventDefault();
+  const id = cleanId($('devId').value);
+  if (id.length < 6) { $('homeMsg').textContent = 'Enter the ID shown on the remote computer.'; return; }
+  store.server = $('server').value.trim();
+  connect(id, $('devPw').value, null);
+};
+$('devId').addEventListener('input', e => {
+  const pos = e.target.value.length;
+  e.target.value = prettyId(e.target.value);
+  e.target.setSelectionRange(pos + 1, pos + 1);
+});
+
+function wsBase() {
+  let s = store.server || location.origin;
+  if (!/^\w+:\/\//.test(s)) s = 'https://' + s;
+  return s.replace(/^http/, 'ws').replace(/\/+$/, '');
+}
+
+// ====================================================================
+// Connection
+// ====================================================================
+function connect(id, pw, saved) {
+  S.id = id; S.pw = pw; S.saved = saved; S.wantClose = false; S.connected = false;
+  $('homeMsg').className = 'msg'; $('homeMsg').textContent = 'Connecting…';
+  $('connectBtn').disabled = true;
+  let ws;
+  try { ws = new WebSocket(`${wsBase()}/ws/viewer?id=${id}`); }
+  catch (e) { return fail('Bad relay address: ' + e.message); }
+  ws.binaryType = 'arraybuffer';
+  S.ws = ws;
+  ws.onmessage = ev => {
+    if (typeof ev.data !== 'string') return onFrame(ev.data);
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    onMessage(m);
+  };
+  ws.onclose = () => {
+    if (S.ws !== ws) return;
+    $('connectBtn').disabled = false;
+    if (S.connected && !S.wantClose) {
+      showOverlay('Connection lost.', true);
+    } else if (!S.connected && !S.wantClose && !$('homeMsg').textContent.match(/password|offline|answer|locked/i)) {
+      fail('Could not reach the device. Check the ID and that the remote app is running.');
+    }
+    S.connected = false;
+  };
+  ws.onerror = () => {};
+}
+
+function fail(msg) {
+  $('homeMsg').className = 'msg';
+  $('homeMsg').textContent = msg;
+  $('connectBtn').disabled = false;
+  if (!$('session').hidden && !S.connected) leaveSession(false);
+}
+
+function onMessage(m) {
+  switch (m.type) {
+    case 'error': S.wantClose = true; fail(m.message || m.error); break;
+    case 'hello': {
+      S.salt = m.salt; S.name = m.name || 'Computer';
+      let key = null;
+      if (S.pw) key = deriveKey(m.salt, S.pw);
+      else if (S.saved && S.saved.key && S.saved.salt === m.salt) key = fromHex(S.saved.key);
+      if (!key) {
+        S.wantClose = true; S.ws.close();
+        if (S.saved) store.recent = store.recent.map(r => r.id === S.id ? { ...r, key: null } : r);
+        fail('Enter the password shown on the remote computer.');
+        $('devPw').focus();
+        return;
+      }
+      S.key = key;
+      send({ type: 'auth', hmac: toHex(hmacSha256(key, enc.encode(m.nonce))) });
+      break;
+    }
+    case 'auth_fail':
+      S.wantClose = true; S.ws.close();
+      if (S.saved) store.recent = store.recent.map(r => r.id === S.id ? { ...r, key: null } : r);
+      renderRecent();
+      fail(m.reason === 'locked' ? `Too many wrong passwords. Try again in ${m.retry}s.` : 'Wrong password.');
+      break;
+    case 'ok': onConnected(m); break;
+    case 'cursor':
+      if (m.hidden) { S.cursor.visible = false; }
+      else {
+        S.cursor.visible = true;
+        if (performance.now() - S.localMoveAt > 400) { S.cursor.x = m.x; S.cursor.y = m.y; }
+      }
+      drawCursor(); followCursor();
+      break;
+    case 'pong': S.stats.rtt = Math.round(performance.now() - m.ts); break;
+    case 'clip':
+      $('clipText').value = m.text || '';
+      $('clipDlg').hidden = false;
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(m.text || '').then(() => toast('Remote clipboard copied to this device'), () => {});
+      break;
+    case 'info': toast(m.message); break;
+    case 'control':
+      S.control = !!m.on; updateControlUi();
+      toast(S.control ? 'Remote control is ON – you can click and type' : 'Remote control was turned OFF – view only', 3500);
+      break;
+  }
+}
+
+function onConnected(m) {
+  S.connected = true;
+  S.control = m.control !== false;
+  S.monitors = m.monitors || [];
+  S.monitor = m.monitor || 0;
+  $('homeMsg').textContent = '';
+  $('connectBtn').disabled = false;
+  // remember device
+  const rec = { id: S.id, name: S.name, salt: S.salt, key: null, at: Date.now() };
+  if ($('remember').checked || (S.saved && S.saved.key)) rec.key = toHex(S.key);
+  store.recent = [rec, ...store.recent.filter(r => r.id !== S.id)];
+  history.replaceState(null, '', '?id=' + S.id);
+
+  $('home').hidden = true; $('session').hidden = false;
+  updateControlUi();
+  const sel = $('selMonitor'); sel.innerHTML = '';
+  S.monitors.forEach(mon => {
+    const o = document.createElement('option');
+    o.value = mon.index; o.textContent = `${mon.label} · ${mon.width}×${mon.height}`;
+    sel.appendChild(o);
+  });
+  sel.value = S.monitor; sel.hidden = S.monitors.length < 2;
+  $('selMode').hidden = !hasTouch;
+  $('btnKeyboard').hidden = !hasTouch;
+  $('btnRight').hidden = !hasTouch;
+  $('helpTouch').hidden = !hasTouch;
+  stage.classList.toggle('mouse', !isTouch);
+  const q = localStorage.getItem('an_q') || 'balanced';
+  $('selQuality').value = q;
+  $('selMode').value = localStorage.getItem('an_touch') || 'direct';
+  S.autoSharp = false; setRightNext(false);
+  send({ t: 'settings', preset: q, monitor: S.monitor });
+  S.zoom = 1; S.panX = S.panY = 0;
+  hideOverlay();
+  if (!localStorage.getItem('an_help_seen')) { $('helpDlg').hidden = false; localStorage.setItem('an_help_seen', '1'); }
+  else if (isTouch) toast('Tap = click · two fingers = scroll · pinch = zoom · ? = help', 4000);
+  if (isTouch) setTimeout(() => { if ($('helpDlg').hidden) $('toolbar').classList.add('collapsed'); }, 8000);
+}
+
+function updateControlUi() {
+  $('viewOnly').hidden = S.control;
+  $('peerName').textContent = S.name + (S.control ? '' : ' · view only');
+}
+let viewOnlyHintAt = 0;
+function viewOnlyHint() {
+  if (S.control) return false;
+  if (performance.now() - viewOnlyHintAt > 4000) { viewOnlyHintAt = performance.now(); toast('View only: control is turned off on that computer'); }
+  return true;
+}
+function setRightNext(on) { S.rightNext = on; $('btnRight').classList.toggle('on', on); }
+
+function leaveSession(closeWs = true) {
+  S.wantClose = true;
+  if (closeWs && S.ws) { send({ t: 'release' }); S.ws.close(); }
+  S.connected = false;
+  $('session').hidden = true; $('home').hidden = false;
+  $('keybar').hidden = true; $('keysMenu').hidden = true; $('clipDlg').hidden = true; $('helpDlg').hidden = true; $('viewOnly').hidden = true;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  history.replaceState(null, '', location.pathname);
+  renderRecent();
+}
+
+function showOverlay(text, buttons) {
+  $('overlay').hidden = false; $('overlayText').textContent = text;
+  $('overlayBtns').hidden = !buttons;
+  document.querySelector('#overlay .spinner').hidden = !!buttons;
+}
+function hideOverlay() { $('overlay').hidden = true; }
+$('reconnectBtn').onclick = () => { showOverlay('Reconnecting…'); connect(S.id, S.pw, S.key ? { id: S.id, salt: S.salt, key: toHex(S.key) } : S.saved); };
+$('leaveBtn').onclick = () => leaveSession();
+
+// ====================================================================
+// Video frames
+// ====================================================================
+let drawChain = Promise.resolve();
+const canBitmap = typeof createImageBitmap === 'function';
+
+function decode(bytes) {
+  const blob = new Blob([bytes], { type: 'image/jpeg' });
+  if (canBitmap) return createImageBitmap(blob);
+  return new Promise((res, rej) => {
+    const img = new Image(); const url = URL.createObjectURL(blob);
+    img.onload = () => { URL.revokeObjectURL(url); res(img); };
+    img.onerror = rej; img.src = url;
+  });
+}
+
+function onFrame(buf) {
+  const dv = new DataView(buf);
+  if (dv.getUint8(0) !== 1) return;
+  const w = dv.getUint16(1), h = dv.getUint16(3), seq = dv.getUint32(5), n = dv.getUint16(9);
+  S.stats.bytes += buf.byteLength;
+  let o = 11; const rects = [];
+  for (let i = 0; i < n; i++) {
+    const x = dv.getUint16(o), y = dv.getUint16(o + 2), len = dv.getUint32(o + 8);
+    rects.push({ x, y, p: decode(new Uint8Array(buf, o + 12, len)) });
+    o += 12 + len;
+  }
+  drawChain = drawChain.then(async () => {
+    const imgs = await Promise.all(rects.map(r => r.p.catch(() => null)));
+    if (w !== S.cw || h !== S.ch) { S.cw = canvas.width = w; S.ch = canvas.height = h; layout(); }
+    imgs.forEach((im, i) => { if (im) { g2d.drawImage(im, rects[i].x, rects[i].y); if (im.close) im.close(); } });
+    S.stats.frames++;
+  }).catch(() => {}).then(() => send({ t: 'ack', seq }));
+}
+
+// ====================================================================
+// Layout: fit-to-screen + zoom + pan
+// ====================================================================
+function layout() {
+  if (!S.cw) return;
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  S.fit = Math.min(sw / S.cw, sh / S.ch);
+  const s = S.fit * S.zoom;
+  const vw = S.cw * s, vh = S.ch * s;
+  // center when smaller than the stage, clamp pan otherwise
+  S.panX = vw <= sw ? (sw - vw) / 2 : Math.min(0, Math.max(sw - vw, S.panX));
+  S.panY = vh <= sh ? (sh - vh) / 2 : Math.min(0, Math.max(sh - vh, S.panY));
+  view.style.width = vw + 'px'; view.style.height = vh + 'px';
+  view.style.transform = `translate(${S.panX}px, ${S.panY}px)`;
+  drawCursor();
+}
+function setZoom(z, cx, cy) {
+  const old = S.fit * S.zoom;
+  S.zoom = Math.max(1, Math.min(6, z));
+  const s = S.fit * S.zoom;
+  if (cx === undefined) { cx = stage.clientWidth / 2; cy = stage.clientHeight / 2; }
+  S.panX = cx - (cx - S.panX) * s / old;
+  S.panY = cy - (cy - S.panY) * s / old;
+  layout();
+  autoSharp();
+}
+// Zoomed in = you want to read small things: stream full resolution, go back when zoomed out.
+let autoSharpTimer = 0;
+function autoSharp() {
+  clearTimeout(autoSharpTimer);
+  autoSharpTimer = setTimeout(() => {
+    const chosen = $('selQuality').value;
+    if (S.zoom >= 1.5 && chosen !== 'quality' && !S.autoSharp) {
+      S.autoSharp = true; send({ t: 'settings', preset: 'quality' }); toast('Zoomed in: full sharpness', 1500);
+    } else if (S.zoom < 1.3 && S.autoSharp) {
+      S.autoSharp = false; send({ t: 'settings', preset: chosen });
+    }
+  }, 250);
+}
+function drawCursor() {
+  rcursor.style.display = S.cursor.visible || isTouch ? '' : 'none';
+  if (!S.cw) return;
+  const s = S.fit * S.zoom;
+  rcursor.style.transform = `translate(${S.cursor.x * S.cw * s - 1}px, ${S.cursor.y * S.ch * s - 1}px)`;
+}
+function followCursor() {
+  if (S.zoom <= 1.01) return;
+  const s = S.fit * S.zoom, m = 40;
+  const x = S.panX + S.cursor.x * S.cw * s, y = S.panY + S.cursor.y * S.ch * s;
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  let moved = false;
+  if (x < m) { S.panX += m - x; moved = true; } else if (x > sw - m) { S.panX -= x - (sw - m); moved = true; }
+  if (y < m) { S.panY += m - y; moved = true; } else if (y > sh - m) { S.panY -= y - (sh - m); moved = true; }
+  if (moved) layout();
+}
+addEventListener('resize', layout);
+
+function norm(clientX, clientY) {
+  const r = view.getBoundingClientRect();
+  return { x: Math.min(1, Math.max(0, (clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (clientY - r.top) / r.height)) };
+}
+
+// ====================================================================
+// Mouse (desktop)
+// ====================================================================
+let pendingMove = null, moveRaf = 0;
+function queueMove(p) {
+  pendingMove = p;
+  if (!moveRaf) moveRaf = requestAnimationFrame(() => {
+    moveRaf = 0;
+    if (pendingMove) { send({ t: 'mm', x: +pendingMove.x.toFixed(5), y: +pendingMove.y.toFixed(5) }); pendingMove = null; }
+  });
+}
+function localCursor(p) {
+  S.cursor.x = p.x; S.cursor.y = p.y; S.cursor.visible = true; S.localMoveAt = performance.now();
+  drawCursor();
+}
+
+stage.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch') return touchDown(e);
+  if (!S.connected) return;
+  e.preventDefault();
+  viewOnlyHint();
+  stage.setPointerCapture(e.pointerId);
+  const p = norm(e.clientX, e.clientY); localCursor(p);
+  send({ t: 'mb', b: e.button, d: true, x: p.x, y: p.y });
+});
+stage.addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch') return touchMove(e);
+  if (!S.connected) return;
+  const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  const last = events[events.length - 1] || e;
+  const p = norm(last.clientX, last.clientY); localCursor(p); queueMove(p);
+});
+stage.addEventListener('pointerup', e => {
+  if (e.pointerType === 'touch') return touchUp(e);
+  if (!S.connected) return;
+  const p = norm(e.clientX, e.clientY);
+  send({ t: 'mb', b: e.button, d: false, x: p.x, y: p.y });
+});
+stage.addEventListener('pointercancel', e => { if (e.pointerType === 'touch') touchUp(e, true); });
+stage.addEventListener('contextmenu', e => e.preventDefault());
+
+let wheelAcc = { x: 0, y: 0 };
+stage.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (!S.connected) return;
+  if (e.ctrlKey && isTouch) return; // pinch-zoom gesture on trackpads
+  const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
+  wheelAcc.x += e.deltaX * unit; wheelAcc.y += e.deltaY * unit;
+  const dy = Math.trunc(wheelAcc.y / 100), dx = Math.trunc(wheelAcc.x / 100);
+  if (dy || dx) { wheelAcc.y -= dy * 100; wheelAcc.x -= dx * 100; send({ t: 'wh', dx, dy }); }
+}, { passive: false });
+
+// ====================================================================
+// Keyboard (physical)
+// ====================================================================
+function keyEvent(e, down) {
+  if (!S.connected || $('session').hidden) return;
+  const tgt = e.target;
+  if (tgt === $('kbInput')) return;                        // handled by the mobile keyboard logic
+  if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.tagName === 'SELECT')) return;
+  if (e.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  if (!e.code && !e.key) return;
+  send({ t: 'k', code: e.code || '', key: e.key || '', d: down });
+}
+addEventListener('keydown', e => keyEvent(e, true));
+addEventListener('keyup', e => keyEvent(e, false));
+addEventListener('blur', () => send({ t: 'release' }));
+
+// ====================================================================
+// Touch: trackpad mode / direct mode, 2-finger scroll + pinch zoom
+// ====================================================================
+const T = { pts: new Map(), mode: null, start: 0, moved: false, longTimer: 0, longFired: false,
+  lastTapEnd: 0, dragging: false, two: null, scrollAcc: 0, maxPts: 0 };
+
+function touchMode() { return $('selMode').value; }
+function clickAt(b) {
+  const c = S.cursor;
+  send({ t: 'mb', b, d: true, x: c.x, y: c.y });
+  send({ t: 'mb', b, d: false, x: c.x, y: c.y });
+}
+function moveCursorTo(p) { localCursor(p); queueMove(p); followCursor(); }
+
+function touchDown(e) {
+  if (!S.connected) return;
+  e.preventDefault();
+  viewOnlyHint();
+  stage.setPointerCapture(e.pointerId);
+  T.pts.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
+  T.maxPts = Math.max(T.maxPts, T.pts.size);
+  clearTimeout(T.longTimer);
+  if (T.pts.size === 1) {
+    T.start = performance.now(); T.moved = false; T.longFired = false; T.dragging = false;
+    if (touchMode() === 'direct') {
+      moveCursorTo(norm(e.clientX, e.clientY));
+    } else if (T.start - T.lastTapEnd < 280) {
+      // tap, then touch again and drag = hold left button
+      T.dragging = true;
+      send({ t: 'mb', b: 0, d: true, x: S.cursor.x, y: S.cursor.y });
+    }
+    T.longTimer = setTimeout(() => {
+      if (!T.moved && T.pts.size === 1 && !T.dragging) {
+        T.longFired = true;
+        if (navigator.vibrate) navigator.vibrate(20);
+        clickAt(2);
+      }
+    }, 550);
+  } else if (T.pts.size === 2) {
+    if (T.dragging) { send({ t: 'mb', b: 0, d: false, x: S.cursor.x, y: S.cursor.y }); T.dragging = false; }
+    const [a, b] = [...T.pts.values()];
+    T.two = { d0: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, zoom0: S.zoom, kind: null, t: performance.now() };
+    T.scrollAcc = 0;
+  }
+}
+
+function touchMove(e) {
+  const p = T.pts.get(e.pointerId);
+  if (!p || !S.connected) return;
+  e.preventDefault();
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  if (Math.hypot(p.x - p.sx, p.y - p.sy) > 9) T.moved = true;
+
+  if (T.pts.size === 1 && T.maxPts === 1) {
+    if (touchMode() === 'direct') {
+      if (T.moved && !T.dragging && !T.longFired && !S.rightNext) {
+        T.dragging = true;
+        const s = norm(p.sx, p.sy);
+        send({ t: 'mb', b: 0, d: true, x: s.x, y: s.y });
+      }
+      moveCursorTo(norm(p.x, p.y));
+    } else {
+      // trackpad: relative movement with a little acceleration
+      const r = view.getBoundingClientRect();
+      const speed = Math.hypot(dx, dy);
+      const accel = 1.2 + Math.min(2.2, speed / 12);
+      moveCursorTo({
+        x: Math.min(1, Math.max(0, S.cursor.x + dx * accel / r.width)),
+        y: Math.min(1, Math.max(0, S.cursor.y + dy * accel / r.height)),
+      });
+    }
+  } else if (T.pts.size === 2 && T.two) {
+    const [a, b] = [...T.pts.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const tw = T.two;
+    if (!tw.kind) {
+      if (Math.abs(d / tw.d0 - 1) > 0.12) tw.kind = 'pinch';
+      else if (Math.hypot(mx - tw.mx, my - tw.my) > 10) tw.kind = 'scroll';
+    }
+    if (tw.kind === 'pinch') {
+      const sr = stage.getBoundingClientRect();
+      S.panX += mx - tw.mx; S.panY += my - tw.my;
+      setZoom(tw.zoom0 * d / tw.d0, mx - sr.left, my - sr.top);
+    } else if (tw.kind === 'scroll') {
+      T.scrollAcc += (my - tw.my);
+      const steps = Math.trunc(T.scrollAcc / 28);
+      if (steps) { T.scrollAcc -= steps * 28; send({ t: 'wh', dx: 0, dy: -steps }); }
+    }
+    tw.mx = mx; tw.my = my;
+  }
+}
+
+function touchUp(e, cancelled) {
+  if (!T.pts.has(e.pointerId)) return;
+  T.pts.delete(e.pointerId);
+  clearTimeout(T.longTimer);
+  const now = performance.now();
+  if (T.pts.size === 0) {
+    const short = now - T.start < 260;
+    if (!cancelled && T.maxPts === 2 && T.two && !T.two.kind && now - T.two.t < 350) {
+      clickAt(2); // two-finger tap = right click
+    } else if (!cancelled && T.maxPts >= 3 && !T.moved) {
+      toggleKeyboard();
+    } else if (T.dragging) {
+      send({ t: 'mb', b: 0, d: false, x: S.cursor.x, y: S.cursor.y });
+    } else if (!cancelled && T.maxPts === 1 && !T.moved && !T.longFired && (short || S.rightNext)) {
+      if (S.rightNext) { clickAt(2); setRightNext(false); }
+      else { clickAt(0); T.lastTapEnd = now; }
+    }
+    T.dragging = false; T.two = null; T.maxPts = 0;
+  } else if (T.pts.size === 1) {
+    T.two = null;
+  }
+}
+
+// ====================================================================
+// On-screen keyboard (phones) — diffs the hidden textarea so it works
+// with autocorrect, swipe typing and IMEs.
+// ====================================================================
+const kb = $('kbInput');
+const SENT = '          ';
+let kbPrev = SENT, composing = false;
+function resetKb() { kb.value = SENT; kbPrev = SENT; try { kb.setSelectionRange(SENT.length, SENT.length); } catch {} }
+function tapKey(code) { send({ t: 'k', code, key: '', d: true }); send({ t: 'k', code, key: '', d: false }); }
+function sendTyped(text) {
+  if (!text) return;
+  if (S.sticky.size) {
+    // with Ctrl/Alt/Win held, send real keys so shortcuts work
+    for (const ch of text) {
+      const c = /[a-z]/i.test(ch) ? 'Key' + ch.toUpperCase() : /\d/.test(ch) ? 'Digit' + ch : null;
+      if (c) tapKey(c); else send({ t: 'text', s: ch });
+    }
+    releaseSticky();
+    return;
+  }
+  const parts = text.split('\n');
+  parts.forEach((part, i) => {
+    if (part) send({ t: 'text', s: part });
+    if (i < parts.length - 1) tapKey('Enter');
+  });
+}
+kb.addEventListener('compositionstart', () => composing = true);
+kb.addEventListener('compositionend', () => { composing = false; setTimeout(() => { if (!composing && (kb.value.length > 60 || kb.value.length < 4)) resetKb(); }, 0); });
+kb.addEventListener('input', () => {
+  const cur = kb.value;
+  let p = 0; const max = Math.min(cur.length, kbPrev.length);
+  while (p < max && cur[p] === kbPrev[p]) p++;
+  const deleted = kbPrev.length - p, added = cur.slice(p);
+  for (let i = 0; i < deleted; i++) tapKey('Backspace');
+  sendTyped(added);
+  kbPrev = cur;
+  if (!composing && (cur.length > 60 || cur.length < 4)) resetKb();
+});
+kb.addEventListener('keydown', e => {
+  // keys that produce no text in a textarea
+  const map = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, Escape: 1, Tab: 1, Delete: 1, Home: 1, End: 1 };
+  if (map[e.key]) { e.preventDefault(); tapKey(e.key); }
+  if (e.key === 'Backspace' && kb.value === kbPrev && kb.selectionStart === 0) { e.preventDefault(); tapKey('Backspace'); }
+});
+function toggleKeyboard() {
+  const open = $('keybar').hidden;
+  $('keybar').hidden = !open;
+  $('btnKeyboard').classList.toggle('on', open);
+  if (open) { resetKb(); kb.focus(); } else { kb.blur(); releaseSticky(); }
+}
+$('btnKeyboard').onclick = toggleKeyboard;
+
+// special keys bar
+function releaseSticky() {
+  for (const code of S.sticky) send({ t: 'k', code, key: '', d: false });
+  S.sticky.clear();
+  document.querySelectorAll('#keybar [data-mod]').forEach(b => b.classList.remove('on'));
+}
+$('keybar').addEventListener('pointerdown', e => e.preventDefault()); // keep the phone keyboard open
+$('keybar').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.mod) {
+    const code = b.dataset.mod;
+    if (S.sticky.has(code)) { S.sticky.delete(code); send({ t: 'k', code, key: '', d: false }); b.classList.remove('on'); }
+    else { S.sticky.add(code); send({ t: 'k', code, key: '', d: true }); b.classList.add('on'); }
+  } else if (b.dataset.key) {
+    tapKey(b.dataset.key);
+    releaseSticky();
+  }
+  if (!$('keybar').hidden) kb.focus();
+});
+
+// combos menu
+const fk = document.querySelector('.fkeys');
+for (let i = 1; i <= 12; i++) { const b = document.createElement('button'); b.textContent = 'F' + i; b.dataset.combo = 'F' + i; fk.appendChild(b); }
+$('btnKeys').onclick = () => { $('keysMenu').hidden = !$('keysMenu').hidden; };
+$('keysMenu').addEventListener('click', e => {
+  const b = e.target.closest('button[data-combo]'); if (!b) return;
+  send({ t: 'combo', codes: b.dataset.combo.split(',') });
+  $('keysMenu').hidden = true;
+  toast(b.textContent.trim(), 1200);
+});
+
+// ====================================================================
+// Toolbar
+// ====================================================================
+$('btnClose').onclick = () => leaveSession();
+$('tbToggle').onclick = () => $('toolbar').classList.toggle('collapsed');
+$('selMonitor').onchange = e => { S.monitor = +e.target.value; send({ t: 'settings', monitor: S.monitor }); };
+$('selQuality').onchange = e => {
+  localStorage.setItem('an_q', e.target.value); S.autoSharp = false;
+  send({ t: 'settings', preset: e.target.value });
+  toast({ speed: 'Fast: smoother on slow connections', balanced: 'HD: sharp and smooth', quality: 'Sharp: full resolution, best for small text' }[e.target.value]);
+};
+$('selMode').onchange = e => {
+  localStorage.setItem('an_touch', e.target.value);
+  toast(e.target.value === 'direct' ? 'Tap to click: tap exactly where you want to click' : 'Trackpad: drag to move the pointer, tap to click');
+};
+$('btnRight').onclick = () => { setRightNext(!S.rightNext); if (S.rightNext) toast('Now tap where you want to right-click', 2000); };
+$('btnHelp').onclick = () => { $('helpDlg').hidden = !$('helpDlg').hidden; };
+$('helpClose').onclick = () => { $('helpDlg').hidden = true; };
+$('btnZoomIn').onclick = () => setZoom(S.zoom * 1.5);
+$('btnZoomOut').onclick = () => setZoom(S.zoom / 1.5);
+$('btnFull').onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else {
+      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      // capture Alt+Tab, Win, Esc… where the browser allows it
+      if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock().catch(() => {});
+    }
+  } catch { toast('Full screen is not available here'); }
+};
+document.addEventListener('fullscreenchange', () => setTimeout(layout, 50));
+$('btnClip').onclick = () => { $('clipDlg').hidden = !$('clipDlg').hidden; };
+$('clipClose').onclick = () => $('clipDlg').hidden = true;
+$('clipSend').onclick = () => { send({ t: 'clip_set', text: $('clipText').value }); };
+$('clipType').onclick = () => { sendTyped($('clipText').value); $('clipDlg').hidden = true; };
+$('clipGet').onclick = () => send({ t: 'clip_get' });
+stage.addEventListener('pointerdown', () => { $('keysMenu').hidden = true; }, true);
+
+// stats + keep-alive
+setInterval(() => {
+  if (!S.connected) return;
+  send({ t: 'ping', ts: performance.now() });
+  const st = S.stats;
+  $('stats').textContent = `${S.cw}×${S.ch} · ${st.frames} fps · ${Math.round(st.bytes / 1024)} KB/s · ${st.rtt} ms`;
+  st.frames = 0; st.bytes = 0;
+}, 1000);
+
+// ====================================================================
+// Start
+// ====================================================================
+$('server').value = store.server;
+const qid = new URLSearchParams(location.search).get('id');
+if (qid) $('devId').value = prettyId(qid);
+renderRecent();
+if (qid) {
+  const saved = store.recent.find(r => r.id === cleanId(qid) && r.key);
+  if (saved) connect(saved.id, '', saved); else $('devPw').focus();
+} else {
+  $('devId').focus();
+}
+}

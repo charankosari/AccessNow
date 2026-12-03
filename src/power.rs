@@ -1,0 +1,89 @@
+//! Keep the computer reachable: no sleep while AccessNow is open, screen kept
+//! on while someone is watching, and (Windows, optional) keep working when the
+//! laptop lid is closed on mains power.
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+
+use crate::agent::Shared;
+use crate::config::Config;
+
+/// Background thread that holds the "stay awake" request for as long as the app runs.
+/// The request disappears by itself when the process exits, so closing the app
+/// gives the computer its normal sleep behaviour back.
+pub fn spawn_keep_awake(cfg: Arc<RwLock<Config>>, ui: Shared) {
+    std::thread::Builder::new()
+        .name("keep-awake".into())
+        .spawn(move || {
+            let mut applied: Option<(bool, bool)> = None;
+            #[cfg(unix)]
+            let mut inhibit: Option<std::process::Child> = None;
+            loop {
+                let awake = cfg.read().unwrap().keep_awake;
+                let watching = !ui.lock().unwrap().sessions.is_empty();
+                let want = (awake, awake && watching);
+                if applied != Some(want) {
+                    applied = Some(want);
+                    #[cfg(windows)]
+                    unsafe {
+                        use windows_sys::Win32::System::Power::*;
+                        let mut f = ES_CONTINUOUS;
+                        if want.0 { f |= ES_SYSTEM_REQUIRED; }
+                        if want.1 { f |= ES_DISPLAY_REQUIRED; }
+                        SetThreadExecutionState(f);
+                    }
+                    #[cfg(unix)]
+                    {
+                        if want.0 && inhibit.is_none() {
+                            // `tail --pid` ends together with this process, releasing the inhibitor.
+                            inhibit = std::process::Command::new("systemd-inhibit")
+                                .args(["--what=idle:sleep", "--who=AccessNow", "--why=Remote access is on", "--mode=block",
+                                       "tail", "-f", "/dev/null", &format!("--pid={}", std::process::id())])
+                                .stdout(std::process::Stdio::null())
+                                .stderr(std::process::Stdio::null())
+                                .spawn()
+                                .ok();
+                        } else if !want.0 {
+                            if let Some(mut c) = inhibit.take() {
+                                let _ = c.kill();
+                                let _ = c.wait();
+                            }
+                        }
+                    }
+                    tracing::info!("keep awake: {} (screen on: {})", want.0, want.1);
+                }
+                std::thread::sleep(Duration::from_secs(3));
+            }
+        })
+        .ok();
+}
+
+// ------------------------------------------------ lid action (Windows) ---
+#[cfg(windows)]
+fn powercfg(args: &[&str]) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("powercfg")
+        .args(args)
+        .creation_flags(0x0800_0000)
+        .output()
+        .ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// What closing the lid does on mains power: Some(0) = do nothing, 1 = sleep, 2 = hibernate, 3 = shut down.
+#[cfg(windows)]
+pub fn lid_action_ac() -> Option<u32> {
+    let out = powercfg(&["/qh", "SCHEME_CURRENT", "SUB_BUTTONS", "LIDACTION"])?;
+    // The first "0x…" value is the AC (plugged in) index, the second the DC (battery) one.
+    let v = out.lines().find_map(|l| l.split("0x").nth(1).map(str::trim).map(str::to_owned))?;
+    u32::from_str_radix(&v, 16).ok()
+}
+
+/// Set "when I close the lid" on mains power. Battery behaviour is left alone
+/// so a laptop in a bag still goes to sleep.
+#[cfg(windows)]
+pub fn set_lid_action_ac(v: u32) -> Result<(), String> {
+    powercfg(&["/setacvalueindex", "SCHEME_CURRENT", "SUB_BUTTONS", "LIDACTION", &v.to_string()])
+        .ok_or("Windows refused to change the lid setting")?;
+    powercfg(&["/setactive", "SCHEME_CURRENT"]).ok_or("Windows refused to apply the lid setting")?;
+    Ok(())
+}
