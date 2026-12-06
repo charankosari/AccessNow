@@ -147,7 +147,7 @@ fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
 pub struct App {
     cfg: Arc<RwLock<Config>>,
     ui: Shared,
-    kill: tokio::sync::broadcast::Sender<()>,
+    kill: tokio::sync::broadcast::Sender<&'static str>,
     new_pw: String,
     /// (message, is_error, when) shown under the header for a few seconds
     msg: Option<(String, bool, Instant)>,
@@ -176,7 +176,7 @@ const WINDOW_ICON: &[u8] = include_bytes!("../assets/window-icon-64.rgba");
 const HEADER_LOGO: &[u8] = include_bytes!("../assets/header-logo.rgba");
 const HEADER_LOGO_SIZE: [usize; 2] = [349, 64];
 
-pub fn run(cfg: Arc<RwLock<Config>>, ui: Shared, kill: tokio::sync::broadcast::Sender<()>, minimized: bool) -> Result<(), String> {
+pub fn run(cfg: Arc<RwLock<Config>>, ui: Shared, kill: tokio::sync::broadcast::Sender<&'static str>, minimized: bool) -> Result<(), String> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("AccessNow")
@@ -271,6 +271,23 @@ impl App {
         self.msg = Some((text.into(), error, Instant::now()));
     }
 
+    /// After a password change: show the new password, and disconnect everyone who got in
+    /// with the old one (otherwise they stay connected and it looks like nothing changed).
+    fn password_changed(&mut self, r: Result<(), String>) {
+        if let Err(e) = r {
+            self.flash(e, true);
+            return;
+        }
+        self.show_pw = true;
+        let connected = !self.ui.lock().unwrap().sessions.is_empty();
+        if connected {
+            let _ = self.kill.send("The password was changed on that computer. Connect again with the new password.");
+            self.flash("Password changed · everyone connected was disconnected", false);
+        } else {
+            self.flash("Password changed", false);
+        }
+    }
+
     fn welcome_card(&mut self, ui: &mut egui::Ui) {
         egui::Frame::new()
             .fill(Color32::from_rgb(20, 33, 66))
@@ -323,10 +340,9 @@ impl App {
                 });
             });
             ui.horizontal(|ui| {
-                if ui.button("New random password").on_hover_text("Anyone using the old password is locked out").clicked() {
-                    let _ = self.cfg.write().unwrap().set_password(&random_password());
-                    self.show_pw = true;
-                    self.flash("New password created", false);
+                if ui.button("New random password").on_hover_text("Anyone connected is disconnected and must use the new password").clicked() {
+                    let r = self.cfg.write().unwrap().set_password(&random_password());
+                    self.password_changed(r);
                 }
                 if ui.button(if self.change_pw { "Cancel" } else { "Set my own…" }).clicked() {
                     self.change_pw = !self.change_pw;
@@ -337,15 +353,12 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut self.new_pw).hint_text("new password").password(true).desired_width(200.0));
                     if primary_button(ui, "Save", ACCENT).clicked() {
-                        let r = self.cfg.write().unwrap().set_password(self.new_pw.trim());
-                        match r {
-                            Ok(()) => {
-                                self.flash("Password saved", false);
-                                self.new_pw.clear();
-                                self.change_pw = false;
-                            }
-                            Err(e) => self.flash(e, true),
+                        let r = self.cfg.write().unwrap().set_password(&self.new_pw);
+                        if r.is_ok() {
+                            self.new_pw.clear();
+                            self.change_pw = false;
                         }
+                        self.password_changed(r);
                     }
                 });
             }
@@ -447,7 +460,7 @@ impl App {
             }
             ui.add_space(4.0);
             if primary_button(ui, "Disconnect everyone", Color32::from_rgb(185, 28, 28)).clicked() {
-                let _ = self.kill.send(());
+                let _ = self.kill.send("You were disconnected by that computer.");
             }
         });
     }
@@ -463,6 +476,19 @@ impl App {
             if setting_row(ui, "Allow remote control", desc, col, &mut a) {
                 let mut c = self.cfg.write().unwrap();
                 c.allow_control = a;
+                c.save();
+            }
+            ui.separator();
+
+            let mut clip = self.cfg.read().unwrap().clipboard;
+            let (desc, col) = if clip {
+                ("On · copy here, paste on the other device and back (Ctrl+C / Ctrl+V)", GREEN)
+            } else {
+                ("Off · viewers can't read or change this computer's clipboard", AMBER)
+            };
+            if setting_row(ui, "Share clipboard", desc, col, &mut clip) {
+                let mut c = self.cfg.write().unwrap();
+                c.clipboard = clip;
                 c.save();
             }
             ui.separator();

@@ -164,6 +164,12 @@ fn run_agent(cli: Cli) {
 
     // ---- settings
     let mut cfg = Config::load(cli.config.clone());
+    // The open copy keeps its password in memory (and saves it back), so a change made from here
+    // would not take effect and would later be undone.
+    if (cli.password.is_some() || cli.new_password) && std::net::TcpListener::bind("127.0.0.1:47811").is_err() {
+        eprintln!("AccessNow is running: change the password in its window, or close it and try again.");
+        std::process::exit(1);
+    }
     if let Some(pw) = &cli.password {
         if let Err(e) = cfg.set_password(pw) {
             eprintln!("{e}");
@@ -279,7 +285,7 @@ fn run_agent(cli: Cli) {
     // Window closed / Ctrl+C: stop everything. Viewers are disconnected, the tunnel process is killed,
     // and nothing keeps streaming in the background.
     info!("AccessNow is closing – sharing stopped");
-    let _ = ctx.kill.send(());
+    let _ = ctx.kill.send("AccessNow was closed on that computer.");
     agent::stop_tunnel();
     rt.shutdown_timeout(std::time::Duration::from_secs(2));
     std::process::exit(0);

@@ -21,6 +21,9 @@ pub struct Config {
     pub port: u16,
     #[serde(default = "yes")]
     pub allow_control: bool,
+    /// Viewers may read and write this computer's clipboard (copy / paste between the two).
+    #[serde(default = "yes")]
+    pub clipboard: bool,
     /// Publish on a free Cloudflare address (quick tunnel, or a named tunnel when a token is set).
     #[serde(default)]
     pub tunnel: bool,
@@ -112,6 +115,7 @@ impl Config {
                 relay: String::new(),
                 port: 8080,
                 allow_control: true,
+                clipboard: true,
                 tunnel: false,
                 tunnel_token: String::new(),
                 public_url: String::new(),
@@ -164,7 +168,9 @@ impl Config {
         derive_key(&self.salt, &self.password)
     }
 
+    /// Leading / trailing spaces are dropped (the web viewer does the same with what is typed).
     pub fn set_password(&mut self, pw: &str) -> Result<(), String> {
+        let pw = pw.trim();
         if pw.chars().count() < 4 {
             return Err("Password must be at least 4 characters".into());
         }

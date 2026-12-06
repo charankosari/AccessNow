@@ -135,7 +135,7 @@ $('connectForm').onsubmit = e => {
   const id = cleanId($('devId').value);
   if (id.length < 6) { $('homeMsg').textContent = 'Enter the ID shown on the remote computer.'; return; }
   store.server = $('server').value.trim();
-  connect(id, $('devPw').value, null);
+  connect(id, $('devPw').value.trim(), null); // the computer drops spaces around its password too
 };
 $('devId').addEventListener('input', e => {
   const pos = e.target.value.length;
@@ -153,7 +153,7 @@ function wsBase() {
 // Connection
 // ====================================================================
 function connect(id, pw, saved) {
-  S.id = id; S.pw = pw; S.saved = saved; S.wantClose = false; S.connected = false;
+  S.id = id; S.pw = pw; S.saved = saved; S.wantClose = false; S.connected = false; S.byeMsg = '';
   $('homeMsg').className = 'msg'; $('homeMsg').textContent = 'Connecting…';
   $('connectBtn').disabled = true;
   let ws;
@@ -170,7 +170,7 @@ function connect(id, pw, saved) {
     if (S.ws !== ws) return;
     $('connectBtn').disabled = false;
     if (S.connected && !S.wantClose) {
-      showOverlay('Connection lost.', true);
+      showOverlay(S.byeMsg || 'Connection lost.', true);
     } else if (!S.connected && !S.wantClose && !$('homeMsg').textContent.match(/password|offline|answer|locked/i)) {
       fail('Could not reach the device. Check the ID and that the remote app is running.');
     }
@@ -221,7 +221,9 @@ function onMessage(m) {
       drawCursor(); followCursor();
       break;
     case 'pong': S.stats.rtt = Math.round(performance.now() - m.ts); break;
+    case 'bye': S.byeMsg = m.message || ''; break;
     case 'clip':
+      if (m.auto) { clipFromRemote(m.text || ''); break; }
       $('clipText').value = m.text || '';
       $('clipDlg').hidden = false;
       if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(m.text || '').then(() => toast('Remote clipboard copied to this device'), () => {});
@@ -266,6 +268,7 @@ function onConnected(m) {
   $('selMode').value = localStorage.getItem('an_touch') || 'direct';
   S.autoSharp = false; setRightNext(false);
   send({ t: 'settings', preset: q, monitor: S.monitor });
+  send({ t: 'clip_sync', on: clipSyncOn() });
   S.zoom = 1; S.panX = S.panY = 0;
   hideOverlay();
   if (!localStorage.getItem('an_help_seen')) { $('helpDlg').hidden = false; localStorage.setItem('an_help_seen', '1'); }
@@ -463,6 +466,8 @@ function keyEvent(e, down) {
   if (tgt === $('kbInput')) return;                        // handled by the mobile keyboard logic
   if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.tagName === 'SELECT')) return;
   if (e.isComposing || e.keyCode === 229) return;
+  // Ctrl+V: let the browser fire its paste event first, so this device's clipboard is pasted
+  if (down && e.ctrlKey && !e.altKey && e.code === 'KeyV' && clipSyncOn() && S.control) return startPaste();
   e.preventDefault();
   if (!e.code && !e.key) return;
   send({ t: 'k', code: e.code || '', key: e.key || '', d: down });
@@ -470,6 +475,65 @@ function keyEvent(e, down) {
 addEventListener('keydown', e => keyEvent(e, true));
 addEventListener('keyup', e => keyEvent(e, false));
 addEventListener('blur', () => send({ t: 'release' }));
+
+// ====================================================================
+// Clipboard sync: Ctrl+V pastes this device's clipboard on the remote computer;
+// text copied there (Ctrl+C, right-click → Copy…) lands in this device's clipboard.
+// ====================================================================
+const clipSyncOn = () => localStorage.getItem('an_clipsync') !== '0';
+let pendingPaste = null;   // Ctrl+V pressed, waiting for the browser's paste event
+let pendingClip = null;    // remote text the browser didn't let us copy yet: { text, at }
+
+function startPaste() {
+  clearTimeout(pendingPaste);
+  // Some browsers (Safari) fire no paste event outside text fields: then paste the remote clipboard.
+  pendingPaste = setTimeout(() => finishPaste(null), 300);
+}
+function finishPaste(text) {
+  if (!pendingPaste) return;
+  clearTimeout(pendingPaste); pendingPaste = null;
+  if (text) send({ t: 'clip_set', text: text.slice(0, 200000), quiet: true }); // set before the key press
+  tapKey('KeyV'); // Ctrl is already held down on the remote computer
+}
+document.addEventListener('paste', e => {
+  if (!pendingPaste) return; // a paste into this page's own fields
+  e.preventDefault();
+  finishPaste(e.clipboardData ? e.clipboardData.getData('text/plain') : null);
+});
+
+function copyWithSelection(text) {
+  // works on plain http:// pages too, but only inside a click / key press
+  const prev = document.activeElement;
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:-1000px;left:0;opacity:0';
+  document.body.appendChild(ta); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch {}
+  ta.remove();
+  if (prev && prev !== document.body && prev.focus) prev.focus({ preventScroll: true });
+  return ok;
+}
+function clipFromRemote(text) {
+  $('clipText').value = text;
+  pendingClip = { text, at: Date.now() };
+  if (navigator.clipboard && window.isSecureContext && document.hasFocus()) {
+    navigator.clipboard.writeText(text).then(() => {
+      if (pendingClip && pendingClip.text === text) pendingClip = null;
+      toast('Copied from the remote computer', 1500);
+    }, () => toast('Copied on the remote computer · click 📋 to copy it here too', 3500));
+  } else {
+    toast('Copied on the remote computer · click 📋 to copy it here too', 3500);
+  }
+}
+// The browser only allows copying during a click or key press: use the next one.
+function flushPendingClip() {
+  if (!pendingClip) return;
+  const { text, at } = pendingClip; pendingClip = null;
+  if (Date.now() - at > 60000) return; // too old: don't overwrite something copied here since
+  if (copyWithSelection(text)) toast('Copied from the remote computer', 1500);
+}
+addEventListener('pointerdown', flushPendingClip, true);
+addEventListener('keydown', e => { if (!(e.ctrlKey && e.code === 'KeyV')) flushPendingClip(); }, true);
 
 // ====================================================================
 // Touch: trackpad mode / direct mode, 2-finger scroll + pinch zoom
@@ -703,6 +767,12 @@ $('btnFull').onclick = async () => {
 };
 document.addEventListener('fullscreenchange', () => setTimeout(layout, 50));
 $('btnClip').onclick = () => { $('clipDlg').hidden = !$('clipDlg').hidden; };
+$('clipSync').checked = clipSyncOn();
+$('clipSync').onchange = e => {
+  localStorage.setItem('an_clipsync', e.target.checked ? '1' : '0');
+  send({ t: 'clip_sync', on: e.target.checked });
+  toast(e.target.checked ? 'Clipboard sync ON: Ctrl+C / Ctrl+V work between the two devices' : 'Clipboard sync OFF');
+};
 $('clipClose').onclick = () => $('clipDlg').hidden = true;
 $('clipSend').onclick = () => { send({ t: 'clip_set', text: $('clipText').value }); };
 $('clipType').onclick = () => { sendTyped($('clipText').value); $('clipDlg').hidden = true; };

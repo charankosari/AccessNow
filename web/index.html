@@ -25,7 +25,7 @@
         <input id="devId" inputmode="numeric" placeholder="123 456 789" required>
       </label>
       <label>Password
-        <input id="devPw" type="password" placeholder="Password shown on that computer" autocomplete="current-password">
+        <input id="devPw" type="password" placeholder="Password shown on that computer" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false">
       </label>
       <label class="check"><input type="checkbox" id="remember"> Remember on this device</label>
       <details class="adv">
@@ -161,6 +161,7 @@
 
   <div id="clipDlg" class="dialog" hidden>
     <h3>Clipboard</h3>
+    <label class="check"><input type="checkbox" id="clipSync"> Sync automatically: Ctrl+C / Ctrl+V work between both devices</label>
     <textarea id="clipText" placeholder="Paste or type text here…"></textarea>
     <div class="row">
       <button id="clipSend" class="primary">Copy to remote</button>

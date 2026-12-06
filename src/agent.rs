@@ -4,6 +4,7 @@ use futures_util::{SinkExt, StreamExt};
 use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{json, Value};
 use sha2::Sha256;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, oneshot, Notify};
@@ -33,13 +34,16 @@ pub type Shared = Arc<Mutex<UiState>>;
 struct AuthGuard {
     failures: u32,
     locked_until: Option<Instant>,
+    /// The key the failures were counted against: a new password starts with a clean slate.
+    key: [u8; 32],
 }
 
 pub struct Ctx {
     pub cfg: Arc<RwLock<Config>>,
     pub input: InputHandle,
     pub ui: Shared,
-    pub kill: broadcast::Sender<()>,
+    /// Disconnects every viewer; the text is shown to them.
+    pub kill: broadcast::Sender<&'static str>,
     relay: String,
     relay_key: String,
     guard: Mutex<AuthGuard>,
@@ -79,13 +83,17 @@ impl Ctx {
         ui.lock().unwrap().relay_url = relay.clone();
         Arc::new(Ctx {
             cfg, input, ui, kill, relay, relay_key,
-            guard: Mutex::new(AuthGuard { failures: 0, locked_until: None }),
+            guard: Mutex::new(AuthGuard { failures: 0, locked_until: None, key: [0; 32] }),
             next_session: Mutex::new(0),
         })
     }
 
     fn allow_control(&self) -> bool {
         self.cfg.read().unwrap().allow_control
+    }
+
+    fn share_clipboard(&self) -> bool {
+        self.cfg.read().unwrap().clipboard
     }
 }
 
@@ -212,7 +220,11 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
             return Err("unexpected message".into());
         }
         let locked = {
-            let g = ctx.guard.lock().unwrap();
+            let mut g = ctx.guard.lock().unwrap();
+            if g.key != key {
+                // the password was changed since the last failures: forget them
+                *g = AuthGuard { failures: 0, locked_until: None, key };
+            }
             g.locked_until.map(|t| t.saturating_duration_since(Instant::now()).as_secs()).filter(|s| *s > 0)
         };
         if let Some(secs) = locked {
@@ -338,13 +350,61 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
         })
     };
 
+    // ---- clipboard sync: send this computer's clipboard to the viewer whenever it changes
+    // (e.g. after Ctrl+C on the remote screen). Only once the viewer asks for it.
+    let clip_sync = Arc::new(AtomicBool::new(false));
+    // hash of the text both sides already have, so nothing is echoed back
+    let clip_known = Arc::new(Mutex::new(None::<u64>));
+    let clip_watch = {
+        let (sync, known, input, cfg, out_tx) = (clip_sync.clone(), clip_known.clone(), ctx.input.clone(), ctx.cfg.clone(), out_tx.clone());
+        tokio::spawn(async move {
+            let mut last_seq: Option<u32> = None;
+            let mut primed = false;
+            loop {
+                tokio::time::sleep(Duration::from_millis(600)).await;
+                if !sync.load(Ordering::Relaxed) || !cfg.read().unwrap().clipboard {
+                    primed = false;
+                    continue;
+                }
+                let seq = crate::input::clip_seq();
+                if primed && seq.is_some() && seq == last_seq {
+                    continue;
+                }
+                last_seq = seq;
+                let (tx, rx) = oneshot::channel();
+                input.send(Cmd::ClipGet(tx));
+                let Ok(Ok(s)) = rx.await else { continue };
+                let h = hash_text(&s);
+                let changed = {
+                    let mut k = known.lock().unwrap();
+                    let changed = *k != Some(h);
+                    *k = Some(h);
+                    changed
+                };
+                // the first read only learns what is there: don't overwrite the viewer's clipboard on connect
+                if changed && primed && !s.is_empty() {
+                    let m = json!({"type":"clip","auto":true,"text":s.chars().take(200_000).collect::<String>()});
+                    if out_tx.send(text(m)).await.is_err() {
+                        break;
+                    }
+                }
+                primed = true;
+            }
+        })
+    };
+
     // ---- input / commands from the viewer
     let mut kill = ctx.kill.subscribe();
     let input = ctx.input.clone();
     loop {
         let msg = tokio::select! {
             m = stream.next() => m,
-            _ = kill.recv() => break,
+            reason = kill.recv() => {
+                if let Ok(reason) = reason {
+                    out_tx.send(text(json!({"type":"bye","message":reason}))).await.ok();
+                }
+                break;
+            }
         };
         let v: Value = match msg {
             Some(Ok(Message::Text(t))) => match serde_json::from_str(t.as_str()) { Ok(v) => v, Err(_) => continue },
@@ -404,6 +464,11 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
                 wake.notify_one();
             }
             "full" => { let _ = cap.send(CapReq::Full); wake.notify_one(); }
+            "clip_sync" => clip_sync.store(v["on"].as_bool().unwrap_or(false), Ordering::Relaxed),
+            "clip_get" | "clip_set" if !ctx.share_clipboard() => {
+                let m = "Clipboard sharing is turned off on that computer";
+                out_tx.send(text(json!({"type":"info","message":m}))).await.ok();
+            }
             "clip_get" => {
                 let (tx, rx) = oneshot::channel();
                 input.send(Cmd::ClipGet(tx));
@@ -416,14 +481,21 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
             }
             "clip_set" if control => {
                 let s: String = v["text"].as_str().unwrap_or("").chars().take(200_000).collect();
+                // the viewer has this text already: the watcher must not send it back
+                *clip_known.lock().unwrap() = Some(hash_text(&s));
+                let quiet = v["quiet"].as_bool().unwrap_or(false);
                 let (tx, rx) = oneshot::channel();
                 input.send(Cmd::ClipSet(s, tx));
+                // Waiting here also keeps the order: a Ctrl+V sent right after pastes the new text.
                 let m = match rx.await {
-                    Ok(Ok(())) => "Copied to the remote clipboard".to_string(),
-                    Ok(Err(e)) => format!("Clipboard: {e}"),
-                    Err(_) => "Clipboard unavailable".into(),
+                    Ok(Ok(())) if quiet => None,
+                    Ok(Ok(())) => Some("Copied to the remote clipboard".to_string()),
+                    Ok(Err(e)) => Some(format!("Clipboard: {e}")),
+                    Err(_) => Some("Clipboard unavailable".into()),
                 };
-                out_tx.send(text(json!({"type":"info","message":m}))).await.ok();
+                if let Some(m) = m {
+                    out_tx.send(text(json!({"type":"info","message":m}))).await.ok();
+                }
             }
             _ => {}
         }
@@ -431,6 +503,7 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
 
     // ---- cleanup
     streamer.abort();
+    clip_watch.abort();
     input.send(Cmd::ReleaseAll);
     drop(cap);
     drop(out_tx);
@@ -438,6 +511,13 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
     ctx.ui.lock().unwrap().sessions.retain(|s| s.0 != my_id);
     info!("viewer {ip} disconnected");
     Ok(())
+}
+
+fn hash_text(s: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    s.hash(&mut h);
+    h.finish()
 }
 
 // --------------------------------------------- optional public tunnel ---

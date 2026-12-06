@@ -112,6 +112,20 @@ fn run(rx: mpsc::Receiver<Cmd>, cursor: Arc<AtomicI64>) {
     }
 }
 
+/// A number that changes whenever the system clipboard changes, where the OS offers one
+/// (Windows). Lets the clipboard watcher skip opening the clipboard when nothing changed,
+/// so it never gets in the way of other programs. None = unknown, read it to find out.
+pub fn clip_seq() -> Option<u32> {
+    #[cfg(windows)]
+    {
+        Some(unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() })
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 fn clipboard(c: &mut Option<arboard::Clipboard>) -> Result<&mut arboard::Clipboard, String> {
     if c.is_none() {
         *c = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
