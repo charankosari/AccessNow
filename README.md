@@ -102,7 +102,7 @@ Same binary, same options (`./accessnow`, `./accessnow --install`, `--tunnel`, `
 | Mouse, wheel and keyboard work as on the remote machine. | **Trackpad mode** (default): drag = move pointer, tap = click, tap-then-drag = drag, long-press or two-finger tap = right-click, two-finger drag = scroll, pinch = zoom (view follows the pointer). |
 | ⛶ Full screen also captures Alt+Tab / Win keys (Chrome/Edge). | **Direct touch** mode: tap exactly where you want to click. |
 | **Keys** menu: Alt+Tab, Win+D, Task Manager, Ctrl+C/V, F1–F12… | ⌨ opens the phone keyboard plus a bar with Ctrl/Alt/Shift/Win (sticky), Esc, Tab, arrows… Three-finger tap also toggles it. |
-| 📋 Clipboard: send text to the remote clipboard, type it, or fetch the remote clipboard. | Quality: *Fast* for mobile data, *Sharp* for reading small text. |
+| 📋 Clipboard: Ctrl+C / Ctrl+V work between both devices (sync can be switched off here, and *Share clipboard* in the window turns it off for everyone). You can also send, type or fetch text by hand. | Quality: *Fast* for mobile data, *Sharp* for reading small text. |
 
 *Remember on this device* stores a derived key, not your password, so next time one tap connects.
 
@@ -132,7 +132,7 @@ Settings are saved in `%APPDATA%\AccessNow\config.json` (Windows) or `~/.config/
 
 - Windows: the login screen / UAC prompts (secure desktop) can't be captured or controlled by a normal user
   process. Run as administrator to control elevated windows. Ctrl+Alt+Del cannot be injected.
-- No audio or file transfer yet. Paste text through the clipboard dialog instead.
+- No audio or file transfer yet. Text copy and paste works (Ctrl+C / Ctrl+V).
 - Screen capture uses GDI on Windows (about 15–30 fps for 1080p, less on very large monitors).
   DXGI capture is the next performance step.
 
