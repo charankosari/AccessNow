@@ -288,6 +288,61 @@ impl App {
         }
     }
 
+    /// macOS: what is still missing for remote access to work, with buttons that open the
+    /// right page of System Settings. Hidden once both permissions are on.
+    #[cfg(target_os = "macos")]
+    fn mac_permissions_card(&mut self, ui: &mut egui::Ui) {
+        let screen = crate::macos::screen_recording_allowed();
+        let control = crate::macos::accessibility_allowed();
+        if screen && control {
+            return;
+        }
+        egui::Frame::new()
+            .fill(Color32::from_rgb(56, 40, 12))
+            .stroke(Stroke::new(1.0, AMBER.gamma_multiply(0.7)))
+            .corner_radius(14.0)
+            .inner_margin(16.0)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new("macOS needs your permission").size(16.0).strong());
+                ui.label(RichText::new("Open System Settings, switch AccessNow on, then come back here.").size(12.5).color(MUTED));
+                ui.add_space(8.0);
+                let row = |ui: &mut egui::Ui, ok: bool, title: &str, desc: &str| -> bool {
+                    let mut clicked = false;
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(if ok { "✔" } else { "✖" }).color(if ok { GREEN } else { RED }).size(15.0));
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(title).strong());
+                            ui.label(RichText::new(desc).size(11.5).color(MUTED));
+                        });
+                        if !ok {
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                clicked = ui.button("Open settings").clicked();
+                            });
+                        }
+                    });
+                    clicked
+                };
+                if row(ui, screen, "Screen Recording", "So the other device can see this screen") {
+                    crate::macos::open_screen_recording_settings();
+                }
+                ui.add_space(4.0);
+                if row(ui, control, "Accessibility", "So the other device can use the mouse and keyboard") {
+                    crate::macos::open_accessibility_settings();
+                }
+                if !screen {
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("macOS applies Screen Recording after AccessNow restarts.").size(11.5).color(MUTED));
+                    if ui.button("Restart AccessNow").clicked() {
+                        let _ = self.kill.send("AccessNow is restarting on that computer. Connect again in a few seconds.");
+                        crate::agent::stop_tunnel();
+                        crate::macos::relaunch();
+                    }
+                }
+            });
+        ui.add_space(12.0);
+    }
+
     fn welcome_card(&mut self, ui: &mut egui::Ui) {
         egui::Frame::new()
             .fill(Color32::from_rgb(20, 33, 66))
@@ -566,6 +621,8 @@ impl eframe::App for App {
                     }
                     ui.add_space(10.0);
 
+                    #[cfg(target_os = "macos")]
+                    self.mac_permissions_card(ui);
                     if !setup_done {
                         self.welcome_card(ui);
                     }

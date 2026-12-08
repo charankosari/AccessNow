@@ -528,12 +528,15 @@ fn cloudflared_path() -> std::path::PathBuf {
 
 fn find_or_fetch_cloudflared() -> Result<std::path::PathBuf, String> {
     let exe = if cfg!(windows) { "cloudflared.exe" } else { "cloudflared" };
-    if let Some(paths) = std::env::var_os("PATH") {
-        for p in std::env::split_paths(&paths) {
-            let c = p.join(exe);
-            if c.is_file() {
-                return Ok(c);
-            }
+    let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    // Apps opened from Finder get a short PATH: also look where Homebrew puts things.
+    if cfg!(target_os = "macos") {
+        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(std::path::PathBuf::from));
+    }
+    for p in dirs {
+        let c = p.join(exe);
+        if c.is_file() {
+            return Ok(c);
         }
     }
     let local = cloudflared_path();
@@ -546,6 +549,9 @@ fn find_or_fetch_cloudflared() -> Result<std::path::PathBuf, String> {
         ("linux", "x86_64") => "cloudflared-linux-amd64",
         ("linux", "aarch64") => "cloudflared-linux-arm64",
         ("linux", "arm") => "cloudflared-linux-arm",
+        // macOS builds come as a .tgz holding a single `cloudflared` file
+        ("macos", "aarch64") => "cloudflared-darwin-arm64.tgz",
+        ("macos", "x86_64") => "cloudflared-darwin-amd64.tgz",
         _ => return Err("install cloudflared manually for this platform".into()),
     };
     let url = format!("https://github.com/cloudflare/cloudflared/releases/latest/download/{asset}");
@@ -556,7 +562,19 @@ fn find_or_fetch_cloudflared() -> Result<std::path::PathBuf, String> {
     let mut f = std::fs::File::create(&part).map_err(|e| e.to_string())?;
     std::io::copy(&mut resp.into_body().into_reader(), &mut f).map_err(|e| e.to_string())?;
     drop(f);
-    std::fs::rename(&part, &local).map_err(|e| e.to_string())?;
+    if asset.ends_with(".tgz") {
+        let dir = local.parent().unwrap();
+        let st = std::process::Command::new("tar")
+            .arg("-xzf").arg(&part).arg("-C").arg(dir).arg("cloudflared")
+            .status()
+            .map_err(|e| format!("unpack cloudflared: {e}"))?;
+        let _ = std::fs::remove_file(&part);
+        if !st.success() || !local.is_file() {
+            return Err("could not unpack cloudflared".into());
+        }
+    } else {
+        std::fs::rename(&part, &local).map_err(|e| e.to_string())?;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

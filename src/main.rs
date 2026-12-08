@@ -18,6 +18,8 @@ mod input;
 mod install;
 #[cfg(feature = "agent")]
 mod power;
+#[cfg(all(feature = "agent", target_os = "macos"))]
+mod macos;
 
 use clap::{Parser, Subcommand};
 use std::net::SocketAddr;
@@ -157,7 +159,7 @@ fn run_agent(cli: Cli) {
         }
         // run from the installed location from now on (not from Downloads / the desktop)
         if !install::running_installed_copy() {
-            let _ = std::process::Command::new(install::installed_exe()).spawn();
+            install::launch_installed();
             return;
         }
     }
@@ -232,6 +234,10 @@ fn run_agent(cli: Cli) {
     let relay_url = if builtin { format!("http://127.0.0.1:{port}") } else { cfg.relay.clone() };
     let cfg = Arc::new(RwLock::new(cfg));
     let ui: agent::Shared = Arc::new(Mutex::new(agent::UiState::default()));
+    // macOS: ask for Screen Recording up front (adds AccessNow to the list in System Settings).
+    // Accessibility is asked for by the input thread below.
+    #[cfg(target_os = "macos")]
+    macos::request_screen_recording();
     let input = input::spawn();
     let ctx = agent::Ctx::new(cfg.clone(), input, ui.clone(), relay_url, cli.relay_key.clone());
 

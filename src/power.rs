@@ -1,5 +1,6 @@
 //! Keep the computer reachable: no sleep while AccessNow is open, screen kept
-//! on while someone is watching, and (Windows, optional) keep working when the
+//! on while someone is watching (Windows: SetThreadExecutionState, macOS: caffeinate,
+//! Linux: systemd-inhibit), and (Windows, optional) keep working when the
 //! laptop lid is closed on mains power.
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -17,6 +18,8 @@ pub fn spawn_keep_awake(cfg: Arc<RwLock<Config>>, ui: Shared) {
             let mut applied: Option<(bool, bool)> = None;
             #[cfg(unix)]
             let mut inhibit: Option<std::process::Child> = None;
+            #[cfg(target_os = "macos")]
+            let mut inhibit_screen = false;
             loop {
                 let awake = cfg.read().unwrap().keep_awake;
                 let watching = !ui.lock().unwrap().sessions.is_empty();
@@ -31,7 +34,28 @@ pub fn spawn_keep_awake(cfg: Arc<RwLock<Config>>, ui: Shared) {
                         if want.1 { f |= ES_DISPLAY_REQUIRED; }
                         SetThreadExecutionState(f);
                     }
-                    #[cfg(unix)]
+                    // macOS: `caffeinate -w <pid>` ends together with this process. -i keeps the Mac
+                    // from idle-sleeping, -d also keeps the screen on (only while someone watches).
+                    #[cfg(target_os = "macos")]
+                    {
+                        if inhibit.is_some() && (!want.0 || inhibit_screen != want.1) {
+                            if let Some(mut c) = inhibit.take() {
+                                let _ = c.kill();
+                                let _ = c.wait();
+                            }
+                        }
+                        if want.0 && inhibit.is_none() {
+                            let flags = if want.1 { "-dis" } else { "-is" };
+                            inhibit = std::process::Command::new("/usr/bin/caffeinate")
+                                .args([flags, "-w", &std::process::id().to_string()])
+                                .stdout(std::process::Stdio::null())
+                                .stderr(std::process::Stdio::null())
+                                .spawn()
+                                .ok();
+                            inhibit_screen = want.1;
+                        }
+                    }
+                    #[cfg(all(unix, not(target_os = "macos")))]
                     {
                         if want.0 && inhibit.is_none() {
                             // `tail --pid` ends together with this process, releasing the inhibitor.

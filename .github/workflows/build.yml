@@ -57,10 +57,28 @@ jobs:
             AccessNow-Setup.exe
           if-no-files-found: ignore
 
+  macos:
+    # One universal build (Apple Silicon + Intel): AccessNow.dmg, plus the plain binary
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build AccessNow.app and AccessNow.dmg
+        run: bash packaging/macos/build-app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: accessnow-macos
+          path: |
+            dist/AccessNow.dmg
+            dist/accessnow-macos-universal
+
   release:
-    # a tag like v0.2.0 publishes a GitHub Release with both downloads attached
+    # a tag like v0.2.0 publishes a GitHub Release with every download attached
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

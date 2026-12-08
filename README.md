@@ -7,7 +7,7 @@
 
 # AccessNow – self-hosted remote desktop (Rust)
 
-See and control a Windows or Linux computer from **any browser**: another laptop, a phone or a tablet.
+See and control a Windows, macOS or Linux computer from **any browser**: another laptop, a phone or a tablet.
 Install the app on the computer you want to control. On the other device you only open a web page,
 so there is nothing to install there. You can also add the page to the home screen as an app.
 
@@ -84,6 +84,35 @@ accessnow.exe --relay https://remote.example.com --relay-key pick-a-secret
 Agents dial out to the relay, so the controlled computers need **no port forwarding**.
 Open `https://remote.example.com` on any device and enter the ID of the computer you want.
 
+## macOS
+
+Works on macOS 11 (Big Sur) and newer, on Apple Silicon and Intel (one universal app).
+
+1. Download **`AccessNow.dmg`** from the **Releases** page, open it and drag **AccessNow** to **Applications**.
+2. Open AccessNow from Applications. The app is not notarized yet, so the first time macOS blocks it:
+   - macOS 15 (Sequoia) and newer: **System Settings → Privacy & Security**, scroll down, **Open Anyway**.
+   - macOS 14 and older: right-click (or Control-click) AccessNow → **Open** → **Open**.
+   - Or in Terminal: `xattr -dr com.apple.quarantine /Applications/AccessNow.app`
+3. macOS then asks for two permissions. The window shows a yellow card until both are on:
+   - **Screen Recording**: so the other device can see the screen. Switch AccessNow on, then press
+     **Restart AccessNow** in the window (macOS only applies this permission after a restart).
+   - **Accessibility**: so the other device can use the mouse and keyboard. This one works without a restart.
+4. Connect from your phone or laptop exactly as on Windows (QR code, ID, password).
+
+Notes:
+- *Start when I log in* adds a LaunchAgent (`~/Library/LaunchAgents/com.accessnow.agent.plist`).
+  macOS shows a "Background item added" notice. That is expected.
+- *Keep this computer awake* uses the built-in `caffeinate`. A MacBook still sleeps when the lid is closed
+  unless an external display, keyboard and power are connected (clamshell mode).
+- Keys are sent by position: Ctrl = Control, Alt = Option, Windows/Meta = Command. From a Windows or Android
+  viewer, use the Command key (Windows key) for copy/paste shortcuts on the Mac.
+- `cloudflared` is downloaded automatically, or used from Homebrew if installed (`brew install cloudflared`).
+- Settings live in `~/Library/Application Support/accessnow/config.json`.
+- Build it yourself on a Mac (needs Xcode Command Line Tools and Rust):
+  `./packaging/macos/build-app.sh` → `dist/AccessNow.app`, `dist/AccessNow.dmg`.
+- Every rebuilt copy with an ad-hoc signature is a "new app" to macOS, so the permissions must be switched on again.
+  A Developer ID signature (`MACOS_SIGN_IDENTITY=… ./packaging/macos/build-app.sh`) avoids that.
+
 ## Linux
 
 Same binary, same options (`./accessnow`, `./accessnow --install`, `--tunnel`, `--relay …`).
@@ -93,7 +122,7 @@ Same binary, same options (`./accessnow`, `./accessnow --install`, `--tunnel`, `
   prints the ID and password.
 - Build dependencies (Debian/Ubuntu):
   `sudo apt install build-essential pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev libdbus-1-dev libgbm-dev libegl-dev libgl-dev libwayland-dev libxkbcommon-dev`
-  then `cargo build --release`. The included GitHub Actions workflow builds Windows and Linux binaries on every push.
+  then `cargo build --release`. The included GitHub Actions workflow builds Windows, macOS and Linux downloads.
 
 ## Using the viewer
 
@@ -115,7 +144,8 @@ accessnow [--relay URL|local] [--port 8080] [--tunnel | --no-tunnel] [--relay-ke
           [--headless] [--minimized] [--show] [--install | --uninstall] [--config FILE]
 accessnow relay [--host 0.0.0.0] [--port 8080] [--agent-key KEY]
 ```
-Settings are saved in `%APPDATA%\AccessNow\config.json` (Windows) or `~/.config/accessnow/config.json` (Linux).
+Settings are saved in `%APPDATA%\AccessNow\config.json` (Windows), `~/Library/Application Support/accessnow/config.json` (macOS)
+or `~/.config/accessnow/config.json` (Linux).
 
 ## Security
 
@@ -132,6 +162,8 @@ Settings are saved in `%APPDATA%\AccessNow\config.json` (Windows) or `~/.config/
 
 - Windows: the login screen / UAC prompts (secure desktop) can't be captured or controlled by a normal user
   process. Run as administrator to control elevated windows. Ctrl+Alt+Del cannot be injected.
+- macOS: the login window and FileVault unlock screen can't be shared (AccessNow runs inside your user session).
+  Screen capture uses CoreGraphics. A ScreenCaptureKit backend would be faster on 4K/5K Retina screens.
 - No audio or file transfer yet. Text copy and paste works (Ctrl+C / Ctrl+V).
 - Screen capture uses GDI on Windows (about 15–30 fps for 1080p, less on very large monitors).
   DXGI capture is the next performance step.

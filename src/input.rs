@@ -78,6 +78,10 @@ fn run(rx: mpsc::Receiver<Cmd>, cursor: Arc<AtomicI64>) {
             None
         }
     };
+    // macOS: control needs the Accessibility permission. The first attempt above shows the
+    // system prompt; keep trying quietly so control starts working as soon as it is granted.
+    #[cfg(target_os = "macos")]
+    let mut retry_at = std::time::Instant::now() + Duration::from_secs(2);
     let mut clip: Option<arboard::Clipboard> = None;
     let mut held: HashMap<String, Key> = HashMap::new();
     let mut buttons: Vec<Button> = Vec::new();
@@ -87,6 +91,15 @@ fn run(rx: mpsc::Receiver<Cmd>, cursor: Arc<AtomicI64>) {
             Err(mpsc::RecvTimeoutError::Timeout) => None,
             Err(_) => break,
         };
+        #[cfg(target_os = "macos")]
+        if enigo.is_none() && std::time::Instant::now() >= retry_at {
+            retry_at = std::time::Instant::now() + Duration::from_secs(2);
+            let quiet = Settings { open_prompt_to_get_permissions: false, ..Settings::default() };
+            if let Ok(e) = Enigo::new(&quiet) {
+                tracing::info!("Accessibility permission granted: remote control is on");
+                enigo = Some(e);
+            }
+        }
         if let Some(cmd) = cmd {
             match cmd {
                 Cmd::ClipGet(reply) => {
@@ -255,7 +268,7 @@ fn resolve(code: &str, key: &str) -> Option<Key> {
     Some(Key::Other(vk))
 }
 
-#[cfg(not(windows))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn resolve(code: &str, key: &str) -> Option<Key> {
     // X11 keysyms
     let ks: u32 = match code {
@@ -288,4 +301,58 @@ fn resolve(code: &str, key: &str) -> Option<Key> {
         }
     };
     Some(Key::Other(ks))
+}
+
+/// macOS: browser `KeyboardEvent.code` -> virtual key code (kVK_*). These are physical
+/// positions too, so the Mac's own keyboard layout decides which character is typed.
+/// Browser Ctrl / Alt / Meta map to Control / Option / Command.
+#[cfg(target_os = "macos")]
+fn resolve(code: &str, key: &str) -> Option<Key> {
+    const LETTERS: [u32; 26] = [
+        0x00, 0x0B, 0x08, 0x02, 0x0E, 0x03, 0x05, 0x04, 0x22, 0x26, 0x28, 0x25, 0x2E, // A..M
+        0x2D, 0x1F, 0x23, 0x0C, 0x0F, 0x01, 0x11, 0x20, 0x09, 0x0D, 0x07, 0x10, 0x06, // N..Z
+    ];
+    const DIGITS: [u32; 10] = [0x1D, 0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19];
+    const KEYPAD: [u32; 10] = [0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5B, 0x5C];
+    const FKEYS: [u32; 20] = [
+        0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6D, // F1..F10
+        0x67, 0x6F, 0x69, 0x6B, 0x71, 0x6A, 0x40, 0x4F, 0x50, 0x5A, // F11..F20
+    ];
+    let b = code.as_bytes();
+    let vk: u32 = match code {
+        c if c.len() == 4 && c.starts_with("Key") && b[3].is_ascii_uppercase() => LETTERS[(b[3] - b'A') as usize],
+        c if c.len() == 6 && c.starts_with("Digit") && b[5].is_ascii_digit() => DIGITS[(b[5] - b'0') as usize],
+        c if c.len() == 7 && c.starts_with("Numpad") && b[6].is_ascii_digit() => KEYPAD[(b[6] - b'0') as usize],
+        c if c.starts_with('F') && c[1..].parse::<usize>().map(|n| (1..=20).contains(&n)).unwrap_or(false) => {
+            FKEYS[c[1..].parse::<usize>().unwrap() - 1]
+        }
+        // media keys are special system events on macOS; enigo knows how to send them
+        "AudioVolumeUp" => return Some(Key::VolumeUp),
+        "AudioVolumeDown" => return Some(Key::VolumeDown),
+        "AudioVolumeMute" => return Some(Key::VolumeMute),
+        "MediaPlayPause" => return Some(Key::MediaPlayPause),
+        "MediaTrackNext" => return Some(Key::MediaNextTrack),
+        "MediaTrackPrevious" => return Some(Key::MediaPrevTrack),
+        "Enter" => 0x24, "NumpadEnter" => 0x4C, "Tab" => 0x30, "Space" => 0x31,
+        "Backspace" => 0x33, "Delete" => 0x75, "Escape" => 0x35, "Insert" => 0x72, // Help
+        "ShiftLeft" => 0x38, "ShiftRight" => 0x3C, "ControlLeft" => 0x3B, "ControlRight" => 0x3E,
+        "AltLeft" => 0x3A, "AltRight" => 0x3D, "MetaLeft" | "OSLeft" => 0x37, "MetaRight" | "OSRight" => 0x36,
+        "CapsLock" => 0x39, "ContextMenu" => 0x6E, "NumLock" => 0x47, // Clear
+        "Home" => 0x73, "End" => 0x77, "PageUp" => 0x74, "PageDown" => 0x79,
+        "ArrowLeft" => 0x7B, "ArrowRight" => 0x7C, "ArrowDown" => 0x7D, "ArrowUp" => 0x7E,
+        "NumpadMultiply" => 0x43, "NumpadAdd" => 0x45, "NumpadSubtract" => 0x4E,
+        "NumpadDecimal" => 0x41, "NumpadDivide" => 0x4B, "NumpadEqual" => 0x51,
+        "Minus" => 0x1B, "Equal" => 0x18, "BracketLeft" => 0x21, "BracketRight" => 0x1E,
+        "Backslash" => 0x2A, "Semicolon" => 0x29, "Quote" => 0x27, "Comma" => 0x2B,
+        "Period" => 0x2F, "Slash" => 0x2C, "Backquote" => 0x32, "IntlBackslash" => 0x0A,
+        "PrintScreen" | "ScrollLock" | "Pause" => return None,
+        _ => {
+            let mut ch = key.chars();
+            return match (ch.next(), ch.next()) {
+                (Some(c), None) => Some(Key::Unicode(c)),
+                _ => None,
+            };
+        }
+    };
+    Some(Key::Other(vk))
 }
