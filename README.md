@@ -115,14 +115,28 @@ Notes:
 
 ## Linux
 
-Same binary, same options (`./accessnow`, `./accessnow --install`, `--tunnel`, `--relay …`).
-- Use an **X11 / Xorg session** for full control. On Wayland, screen capture asks for permission through the
-  desktop portal, and input injection depends on the compositor.
-- Clipboard and keyboard use X11. A window appears when `DISPLAY` is set. Otherwise it runs headless and
-  prints the ID and password.
-- Build dependencies (Debian/Ubuntu):
+Works on Ubuntu 22.04+, Debian 12+, Fedora 38+, Linux Mint, Pop!_OS and similar, on **both X11 and Wayland**.
+
+1. Download **`accessnow-linux-x64.deb`** from the **Releases** page and double-click it (or run
+   `sudo apt install ./accessnow-linux-x64.deb`). AccessNow then appears in the app menu.
+   - Other distributions: download `accessnow-linux-x64`, then `chmod +x accessnow-linux-x64 && ./accessnow-linux-x64`.
+     The **Welcome** card (or `--install`) adds it to the app menu and starts it at login.
+2. Open AccessNow. On **Wayland** (the default on Ubuntu, Fedora and Debian) your desktop asks once whether
+   AccessNow may share the screen and control the mouse and keyboard. Pick the screen(s), allow remote
+   interaction and press **Share**. Tick **Remember** if it is offered (GNOME 46+, KDE Plasma 6), so you are
+   not asked again after a restart. If you said no or stopped sharing from the top bar, press
+   **Allow screen sharing** in the window.
+   On **X11 / Xorg** nothing has to be allowed.
+
+Good to know:
+- Wayland uses the desktop's own screen-sharing service (xdg-desktop-portal + PipeWire), which GNOME and KDE Plasma
+  include. Desktops without remote-control support in their portal (for example Sway and other wlroots desktops)
+  can be watched but not controlled. Choose an Xorg session on the login screen for full control there.
+- Without a display (`DISPLAY` / `WAYLAND_DISPLAY` unset), it runs headless and prints the ID and password.
+- Build it yourself (Debian/Ubuntu):
   `sudo apt install build-essential pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev libdbus-1-dev libgbm-dev libegl-dev libgl-dev libwayland-dev libxkbcommon-dev`
-  then `cargo build --release`. The included GitHub Actions workflow builds Windows, macOS and Linux downloads.
+  then `cargo build --release`, and `bash packaging/linux/build-deb.sh` for the `.deb`.
+  The included GitHub Actions workflow builds the Windows, macOS and Linux downloads.
 
 ## Using the viewer
 
@@ -164,6 +178,8 @@ or `~/.config/accessnow/config.json` (Linux).
   process. Run as administrator to control elevated windows. Ctrl+Alt+Del cannot be injected.
 - macOS: the login window and FileVault unlock screen can't be shared (AccessNow runs inside your user session).
   Screen capture uses CoreGraphics. A ScreenCaptureKit backend would be faster on 4K/5K Retina screens.
+- Linux: the login screen can't be shared (AccessNow runs inside your user session). If the screen locks while
+  you are connected, type your password through the viewer.
 - No audio or file transfer yet. Text copy and paste works (Ctrl+C / Ctrl+V).
 - Screen capture uses GDI on Windows (about 15–30 fps for 1080p, less on very large monitors).
   DXGI capture is the next performance step.
@@ -180,12 +196,14 @@ Releases are built by GitHub Actions when a `v*` tag is pushed.
 | `src/main.rs` | CLI, starts relay/agent, window or headless mode |
 | `src/relay.rs` | axum server: web viewer, agent registry, viewer⇄agent byte pipe |
 | `src/agent.rs` | relay connection, auth, per-viewer session, frame pacing (ack-based flow control), tunnel |
+| `src/wayland.rs` | Linux Wayland: Remote Desktop portal session, PipeWire video stream, input through the portal |
 | `src/capture.rs` | xcap capture → SIMD resize → dirty-region detection → JPEG (sharp 4:4:4 refresh when idle) |
 | `src/input.rs` | enigo / Win32 input thread, layout-independent key mapping, clipboard |
 | `src/gui.rs` | egui window: ID, password, status, sessions |
 | `src/power.rs` | keep awake while open, lid-close option (Windows) |
-| `src/install.rs` | per-user install + autostart (Windows Run key / XDG autostart) |
+| `src/install.rs` | per-user install + autostart (Windows Run key / LaunchAgent / XDG autostart) |
 | `web/` | viewer (HTML/CSS/JS, embedded into the binary) |
 | `assets/` | logo and icons; `python assets/make_assets.py assets/logo-source.png .` regenerates them all |
 | `installer/` | Windows setup wizard (Inno Setup) |
+| `packaging/` | macOS app + .dmg, Linux .deb |
 | `build.rs` | puts the icon into `accessnow.exe` |

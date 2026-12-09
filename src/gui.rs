@@ -180,6 +180,8 @@ pub fn run(cfg: Arc<RwLock<Config>>, ui: Shared, kill: tokio::sync::broadcast::S
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("AccessNow")
+            // Linux: matches accessnow.desktop, so the desktop shows the right name and icon
+            .with_app_id("accessnow")
             .with_inner_size([480.0, 780.0])
             .with_min_inner_size([400.0, 480.0])
             .with_icon(egui::IconData { rgba: WINDOW_ICON.to_vec(), width: 64, height: 64 }),
@@ -286,6 +288,52 @@ impl App {
         } else {
             self.flash("Password changed", false);
         }
+    }
+
+    /// Linux on Wayland: the desktop must allow screen sharing (and remote control) through
+    /// its own dialog. Shown until that works, with a button to ask again.
+    #[cfg(target_os = "linux")]
+    fn wayland_card(&mut self, ui: &mut egui::Ui) {
+        use crate::wayland::{self, Status};
+        if !wayland::active() {
+            return;
+        }
+        let st = wayland::status();
+        let (title, desc, button) = match &st {
+            Status::Ready { control: true } => return,
+            Status::Ready { control: false } => (
+                "View only on this desktop",
+                "This desktop lets AccessNow show the screen but not use the mouse and keyboard.                  For full control, choose GNOME, KDE Plasma or an \"Xorg\" session on the login screen.".to_string(),
+                None,
+            ),
+            Status::Idle | Status::Asking => (
+                "Allow screen sharing",
+                "Your desktop is asking whether AccessNow may share this screen and use the mouse and keyboard.                  Choose the screen(s), allow remote control if asked, then press Share.                  Tick \"Remember\" (if shown) so you are not asked again.".to_string(),
+                None,
+            ),
+            Status::Failed(e) => (
+                "Screen sharing is off",
+                format!("{}. Nobody can see this screen until it is allowed.", e.trim_end_matches('.')),
+                Some("Allow screen sharing"),
+            ),
+        };
+        egui::Frame::new()
+            .fill(Color32::from_rgb(56, 40, 12))
+            .stroke(Stroke::new(1.0, AMBER.gamma_multiply(0.7)))
+            .corner_radius(14.0)
+            .inner_margin(16.0)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(title).size(16.0).strong());
+                ui.add(egui::Label::new(RichText::new(desc).size(12.5).color(MUTED)).wrap());
+                if let Some(b) = button {
+                    ui.add_space(6.0);
+                    if ui.button(b).clicked() {
+                        wayland::start();
+                    }
+                }
+            });
+        ui.add_space(12.0);
     }
 
     /// macOS: what is still missing for remote access to work, with buttons that open the
@@ -623,6 +671,8 @@ impl eframe::App for App {
 
                     #[cfg(target_os = "macos")]
                     self.mac_permissions_card(ui);
+                    #[cfg(target_os = "linux")]
+                    self.wayland_card(ui);
                     if !setup_done {
                         self.welcome_card(ui);
                     }

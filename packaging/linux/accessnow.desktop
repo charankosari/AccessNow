@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=AccessNow
+GenericName=Remote Desktop
+Comment=See and control this computer from any browser
+Exec=accessnow
+Icon=accessnow
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=remote;desktop;screen;share;control;vnc;
+StartupWMClass=accessnow

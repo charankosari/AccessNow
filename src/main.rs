@@ -20,6 +20,8 @@ mod install;
 mod power;
 #[cfg(all(feature = "agent", target_os = "macos"))]
 mod macos;
+#[cfg(all(feature = "agent", target_os = "linux"))]
+mod wayland;
 
 use clap::{Parser, Subcommand};
 use std::net::SocketAddr;
@@ -238,6 +240,12 @@ fn run_agent(cli: Cli) {
     // Accessibility is asked for by the input thread below.
     #[cfg(target_os = "macos")]
     macos::request_screen_recording();
+    // Linux on Wayland: the desktop asks once for screen sharing + remote control
+    // (remembered on GNOME 46+ / Plasma 6). On X11 nothing needs to be allowed.
+    #[cfg(target_os = "linux")]
+    if wayland::active() {
+        wayland::start();
+    }
     let input = input::spawn();
     let ctx = agent::Ctx::new(cfg.clone(), input, ui.clone(), relay_url, cli.relay_key.clone());
 

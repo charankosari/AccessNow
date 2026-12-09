@@ -85,11 +85,34 @@ fn run(rx: mpsc::Receiver<Cmd>, cursor: Arc<AtomicI64>) {
     let mut clip: Option<arboard::Clipboard> = None;
     let mut held: HashMap<String, Key> = HashMap::new();
     let mut buttons: Vec<Button> = Vec::new();
+    // Linux on Wayland: input goes through the desktop's Remote Desktop portal instead
+    #[cfg(target_os = "linux")]
+    let wayland = crate::wayland::active();
+    #[cfg(target_os = "linux")]
+    let mut wl_held = crate::wayland::Held::default();
+    let mut pending: Option<Cmd> = None;
     loop {
-        let cmd = match rx.recv_timeout(Duration::from_millis(25)) {
+        let cmd = match pending.take().map(Ok).unwrap_or_else(|| rx.recv_timeout(Duration::from_millis(25))) {
             Ok(c) => Some(c),
             Err(mpsc::RecvTimeoutError::Timeout) => None,
             Err(_) => break,
+        };
+        // Only the newest of several queued mouse moves matters (each portal call is a
+        // round trip on Wayland, so moves must not pile up behind each other).
+        let cmd = match cmd {
+            Some(Cmd::Move(mut x, mut y)) => {
+                while let Ok(next) = rx.try_recv() {
+                    match next {
+                        Cmd::Move(nx, ny) => (x, y) = (nx, ny),
+                        other => {
+                            pending = Some(other);
+                            break;
+                        }
+                    }
+                }
+                Some(Cmd::Move(x, y))
+            }
+            c => c,
         };
         #[cfg(target_os = "macos")]
         if enigo.is_none() && std::time::Instant::now() >= retry_at {
@@ -110,6 +133,12 @@ fn run(rx: mpsc::Receiver<Cmd>, cursor: Arc<AtomicI64>) {
                     let r = clipboard(&mut clip).and_then(|c| c.set_text(text).map_err(|e| e.to_string()));
                     let _ = reply.send(r);
                 }
+                #[cfg(target_os = "linux")]
+                other if wayland => {
+                    if let Err(err) = crate::wayland::apply(other, &mut wl_held) {
+                        warn!("input: {err}");
+                    }
+                }
                 other => {
                     if let Some(e) = enigo.as_mut() {
                         if let Err(err) = apply(e, other, &mut held, &mut buttons) {
@@ -118,6 +147,11 @@ fn run(rx: mpsc::Receiver<Cmd>, cursor: Arc<AtomicI64>) {
                     }
                 }
             }
+        }
+        // Wayland: apps cannot read the pointer position (it is drawn into the picture instead)
+        #[cfg(target_os = "linux")]
+        if wayland {
+            continue;
         }
         if let Some(pos) = location(enigo.as_ref()) {
             cursor.store(((pos.0 as i64) << 32) | (pos.1 as u32 as i64), Ordering::Relaxed);

@@ -16,6 +16,7 @@ name = "accessnow"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "ashpd",
  "axum",
  "clap",
  "dirs",
@@ -27,6 +28,8 @@ dependencies = [
  "hmac",
  "jpeg-encoder",
  "local-ip-address",
+ "pipewire",
+ "pollster",
  "qrcode",
  "rand 0.10.4",
  "serde",

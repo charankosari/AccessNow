@@ -28,9 +28,16 @@ fn dest() -> PathBuf {
     dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("AccessNow").join("accessnow.exe")
 }
 
+/// Installed by the .deb package (or another system package): that copy is used as it is.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn system_copy() -> Option<PathBuf> {
+    let exe = std::fs::canonicalize(current_exe().ok()?).ok()?;
+    (exe.starts_with("/usr/") || exe.starts_with("/opt/")).then_some(exe)
+}
+
 #[cfg(all(unix, not(target_os = "macos")))]
 fn dest() -> PathBuf {
-    dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join(".local/bin/accessnow")
+    system_copy().unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join(".local/bin/accessnow"))
 }
 
 #[cfg(windows)]
@@ -74,7 +81,7 @@ pub fn uninstall() -> Result<String, String> {
 #[cfg(all(unix, not(target_os = "macos")))]
 fn desktop_entry(exe: &std::path::Path, args: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=AccessNow\nComment=Remote access to this computer\nExec=\"{}\" {args}\nIcon=preferences-desktop-remote-desktop\nTerminal=false\nCategories=Network;RemoteAccess;\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName=AccessNow\nComment=Remote access to this computer\nExec=\"{}\" {args}\nIcon=accessnow\nTerminal=false\nCategories=Network;RemoteAccess;\nStartupWMClass=accessnow\nX-GNOME-Autostart-enabled=true\n",
         exe.display()
     )
 }
@@ -83,24 +90,42 @@ fn desktop_entry(exe: &std::path::Path, args: &str) -> String {
 pub fn install() -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
     let exe = dest();
-    copy_self(&exe)?;
-    let _ = std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755));
+    let packaged = system_copy().is_some();
+    if !packaged {
+        copy_self(&exe)?;
+        let _ = std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755));
+    }
     let cfg = dirs::config_dir().ok_or("no config dir")?;
-    let apps = dirs::data_dir().ok_or("no data dir")?.join("applications");
+    let data = dirs::data_dir().ok_or("no data dir")?;
     std::fs::create_dir_all(cfg.join("autostart")).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&apps).map_err(|e| e.to_string())?;
     std::fs::write(cfg.join("autostart/accessnow.desktop"), desktop_entry(&exe, "--minimized")).map_err(|e| e.to_string())?;
-    std::fs::write(apps.join("accessnow.desktop"), desktop_entry(&exe, "")).map_err(|e| e.to_string())?;
+    // the .deb package brings its own menu entry and icon
+    if !packaged {
+        let apps = data.join("applications");
+        std::fs::create_dir_all(&apps).map_err(|e| e.to_string())?;
+        std::fs::write(apps.join("accessnow.desktop"), desktop_entry(&exe, "")).map_err(|e| e.to_string())?;
+        let icons = data.join("icons/hicolor/512x512/apps");
+        if std::fs::create_dir_all(&icons).is_ok() {
+            let _ = std::fs::write(icons.join("accessnow.png"), ICON_PNG);
+        }
+    }
     Ok(format!("Installed to {}\nIt will start automatically when you log in (app menu: AccessNow).", exe.display()))
 }
+
+#[cfg(all(unix, not(target_os = "macos")))]
+const ICON_PNG: &[u8] = include_bytes!("../web/icon-512.png");
 
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn uninstall() -> Result<String, String> {
     if let Some(c) = dirs::config_dir() {
         let _ = std::fs::remove_file(c.join("autostart/accessnow.desktop"));
     }
+    if system_copy().is_some() {
+        return Ok("Start at login removed. To remove the app itself: sudo apt remove accessnow".into());
+    }
     if let Some(d) = dirs::data_dir() {
         let _ = std::fs::remove_file(d.join("applications/accessnow.desktop"));
+        let _ = std::fs::remove_file(d.join("icons/hicolor/512x512/apps/accessnow.png"));
     }
     Ok(format!("Autostart and menu entry removed. You can delete {} manually.", dest().display()))
 }

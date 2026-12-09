@@ -49,6 +49,12 @@ pub struct Geom {
 }
 
 pub fn list_monitors() -> Vec<MonitorInfo> {
+    #[cfg(target_os = "linux")]
+    if crate::wayland::active() {
+        if let Some(v) = wayland_monitors() {
+            return v;
+        }
+    }
     let mons = Monitor::all().unwrap_or_default();
     mons.iter()
         .enumerate()
@@ -68,7 +74,37 @@ pub fn list_monitors() -> Vec<MonitorInfo> {
         .collect()
 }
 
+/// Wayland: the screens shared through the portal (asks for them if that has not happened,
+/// and waits a moment for an answer). None = not available, use the X11 list.
+#[cfg(target_os = "linux")]
+fn wayland_monitors() -> Option<Vec<MonitorInfo>> {
+    use crate::wayland::{self, Status};
+    wayland::ensure();
+    let t = Instant::now();
+    while wayland::status() == Status::Asking && t.elapsed().as_secs() < 3 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let s = wayland::screens();
+    (!s.is_empty()).then(|| {
+        s.into_iter()
+            .enumerate()
+            .map(|(i, (left, top, width, height))| MonitorInfo {
+                index: i,
+                label: format!("Screen {}{}", i + 1, if i == 0 { " (primary)" } else { "" }),
+                left,
+                top,
+                width,
+                height,
+            })
+            .collect()
+    })
+}
+
 pub fn primary_index() -> usize {
+    #[cfg(target_os = "linux")]
+    if crate::wayland::active() {
+        return 0; // the portal's list starts with the main screen
+    }
     Monitor::all()
         .unwrap_or_default()
         .iter()
@@ -92,6 +128,9 @@ pub struct Capturer {
     last_change: Instant,
     seq: u32,
     resizer: Resizer,
+    /// Wayland: number of the last PipeWire frame used (None = none yet)
+    #[cfg(target_os = "linux")]
+    wl_seq: Option<u64>,
 }
 
 impl Capturer {
@@ -109,6 +148,8 @@ impl Capturer {
             last_change: Instant::now(),
             seq: 0,
             resizer: Resizer::new(),
+            #[cfg(target_os = "linux")]
+            wl_seq: None,
         }
     }
 
@@ -130,6 +171,36 @@ impl Capturer {
 
     /// Capture one frame. Returns None when nothing changed.
     pub fn capture(&mut self) -> Result<Option<Vec<u8>>, String> {
+        let Some((geom, w, h, raw)) = self.grab()? else { return Ok(None) };
+        self.process(geom, w, h, raw)
+    }
+
+    /// Wayland: the newest frame of the portal's video stream. None = no new frame since
+    /// the last one and nothing more to send for it.
+    #[cfg(target_os = "linux")]
+    fn grab_wayland(&mut self) -> Result<Option<(Geom, u32, u32, Vec<u8>)>, String> {
+        let screens = crate::wayland::screens();
+        if self.monitor >= screens.len().max(1) {
+            self.monitor = 0;
+        }
+        let Some((seq, f)) = crate::wayland::frame(self.monitor)? else {
+            return Ok(None); // the first frame has not arrived yet
+        };
+        if self.wl_seq == Some(seq) && self.refined && !self.force_full {
+            return Ok(None);
+        }
+        self.wl_seq = Some(seq);
+        let (left, top, width, height) = screens.get(self.monitor).copied().unwrap_or((0, 0, f.width, f.height));
+        // the pointer is placed in the compositor's (logical) coordinates, which can differ
+        // from the stream's pixels with display scaling
+        Ok(Some((Geom { left, top, width, height }, f.width, f.height, f.rgba.clone())))
+    }
+
+    fn grab(&mut self) -> Result<Option<(Geom, u32, u32, Vec<u8>)>, String> {
+        #[cfg(target_os = "linux")]
+        if crate::wayland::active() {
+            return self.grab_wayland();
+        }
         if self.monitors.is_empty() {
             self.monitors = Monitor::all().map_err(|e| e.to_string())?;
             if self.monitors.is_empty() {
@@ -153,15 +224,19 @@ impl Capturer {
                 return Err(e.to_string());
             }
         };
-        self.geom = geom;
         let (w, h) = (shot.width(), shot.height());
+        Ok(Some((geom, w, h, shot.into_raw())))
+    }
+
+    fn process(&mut self, geom: Geom, w: u32, h: u32, raw: Vec<u8>) -> Result<Option<Vec<u8>>, String> {
+        self.geom = geom;
         let mut max_w = self.preset.max_width;
         if let Some(m) = self.max_width {
             max_w = max_w.min(m);
         }
         let (cw, ch, img) = if w > max_w {
             let nh = ((h as u64 * max_w as u64) / w as u64).max(1) as u32;
-            let src = Image::from_vec_u8(w, h, shot.into_raw(), PixelType::U8x4).map_err(|e| e.to_string())?;
+            let src = Image::from_vec_u8(w, h, raw, PixelType::U8x4).map_err(|e| e.to_string())?;
             let mut dst = Image::new(max_w, nh, PixelType::U8x4);
             let opts = ResizeOptions::new()
                 .resize_alg(ResizeAlg::Convolution(FilterType::CatmullRom))
@@ -169,7 +244,7 @@ impl Capturer {
             self.resizer.resize(&src, &mut dst, &opts).map_err(|e| e.to_string())?;
             (max_w, nh, dst.into_vec())
         } else {
-            (w, h, shot.into_raw())
+            (w, h, raw)
         };
 
         let now = Instant::now();

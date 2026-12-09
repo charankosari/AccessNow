@@ -41,6 +41,12 @@ jobs:
       - name: Name the file for download
         shell: bash
         run: cp "${{ matrix.file }}" "${{ matrix.asset }}"
+      - name: Linux package (.deb for Ubuntu / Debian)
+        if: runner.os == 'Linux'
+        run: |
+          bash packaging/linux/build-deb.sh
+          cp dist/accessnow-linux-x64.deb .
+          dpkg-deb --info accessnow-linux-x64.deb
       - name: Windows setup wizard (Inno Setup)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -55,6 +61,7 @@ jobs:
           path: |
             ${{ matrix.asset }}
             AccessNow-Setup.exe
+            accessnow-linux-x64.deb
           if-no-files-found: ignore
 
   macos:

@@ -292,6 +292,7 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
             let mut last_cursor: Option<Option<(f64, f64)>> = None;
             let mut last_control = cfg.read().unwrap().allow_control;
             let mut last_frame = Instant::now();
+            let mut last_err: Option<String> = None;
             let fps = 30u64;
             loop {
                 let t0 = Instant::now();
@@ -317,10 +318,20 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
                     }
                     Ok(None) => {}
                     Err(e) => {
-                        warn!("capture: {e}");
+                        // say it once (e.g. Linux Wayland: "waiting for screen sharing to be allowed")
+                        if last_err.as_deref() != Some(e.as_str()) {
+                            warn!("capture: {e}");
+                            let m = json!({"type":"info","message":format!("Screen: {e}")});
+                            if out_tx.send(text(m)).await.is_err() {
+                                break;
+                            }
+                            last_err = Some(e);
+                        }
                         tokio::time::sleep(Duration::from_millis(500)).await;
+                        continue;
                     }
                 }
+                last_err = None;
                 let cur = input.cursor(&g);
                 if last_cursor != Some(cur) {
                     last_cursor = Some(cur);
