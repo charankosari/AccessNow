@@ -220,6 +220,7 @@ function onMessage(m) {
       }
       drawCursor(); followCursor();
       break;
+    case 'cursorInFrame': S.cursorInFrame = !!m.on; drawCursor(); break;
     case 'pong': S.stats.rtt = Math.round(performance.now() - m.ts); break;
     case 'bye': S.byeMsg = m.message || ''; break;
     case 'clip':
@@ -241,6 +242,8 @@ function onConnected(m) {
   S.control = m.control !== false;
   S.monitors = m.monitors || [];
   S.monitor = m.monitor || 0;
+  // Linux Wayland: the pointer is already drawn into the picture, so don't draw a second one
+  S.cursorInFrame = !!m.cursorInFrame;
   $('homeMsg').textContent = '';
   $('connectBtn').disabled = false;
   // remember device
@@ -383,7 +386,7 @@ function autoSharp() {
   }, 250);
 }
 function drawCursor() {
-  rcursor.style.display = S.cursor.visible || isTouch ? '' : 'none';
+  rcursor.style.display = (S.cursor.visible && !S.cursorInFrame) || isTouch ? '' : 'none';
   if (!S.cw) return;
   const s = S.fit * S.zoom;
   rcursor.style.transform = `translate(${S.cursor.x * S.cw * s - 1}px, ${S.cursor.y * S.ch * s - 1}px)`;

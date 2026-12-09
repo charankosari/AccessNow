@@ -71,13 +71,19 @@ pub fn spawn() -> InputHandle {
 }
 
 fn run(rx: mpsc::Receiver<Cmd>, cursor: Arc<AtomicI64>) {
-    let mut enigo = match Enigo::new(&Settings::default()) {
+    // Linux on Wayland: X11 input (through XWayland) would not reach Wayland apps, and newer
+    // XWayland may even ask for permission for it. The portal is used instead.
+    #[cfg(target_os = "linux")]
+    let skip = crate::wayland::active();
+    #[cfg(not(target_os = "linux"))]
+    let skip = false;
+    let mut enigo = if skip { None } else { match Enigo::new(&Settings::default()) {
         Ok(e) => Some(e),
         Err(e) => {
             warn!("input injection unavailable: {e}");
             None
         }
-    };
+    } };
     // macOS: control needs the Accessibility permission. The first attempt above shows the
     // system prompt; keep trying quietly so control starts working as soon as it is granted.
     #[cfg(target_os = "macos")]

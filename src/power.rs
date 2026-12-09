@@ -1,6 +1,6 @@
 //! Keep the computer reachable: no sleep while AccessNow is open, screen kept
 //! on while someone is watching (Windows: SetThreadExecutionState, macOS: caffeinate,
-//! Linux: systemd-inhibit), and (Windows, optional) keep working when the
+//! Linux: systemd-inhibit + the desktop's screen saver inhibit), and (Windows, optional) keep working when the
 //! laptop lid is closed on mains power.
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -20,6 +20,8 @@ pub fn spawn_keep_awake(cfg: Arc<RwLock<Config>>, ui: Shared) {
             let mut inhibit: Option<std::process::Child> = None;
             #[cfg(target_os = "macos")]
             let mut inhibit_screen = false;
+            #[cfg(target_os = "linux")]
+            let mut screen: Option<(ashpd::zbus::Connection, u32)> = None;
             loop {
                 let awake = cfg.read().unwrap().keep_awake;
                 let watching = !ui.lock().unwrap().sessions.is_empty();
@@ -72,6 +74,10 @@ pub fn spawn_keep_awake(cfg: Arc<RwLock<Config>>, ui: Shared) {
                                 let _ = c.wait();
                             }
                         }
+                        // GNOME / KDE decide on screen blanking themselves (not through logind):
+                        // ask the desktop's screen saver to stay off while someone watches.
+                        #[cfg(target_os = "linux")]
+                        screen_inhibit(want.1, &mut screen);
                     }
                     tracing::info!("keep awake: {} (screen on: {})", want.0, want.1);
                 }
@@ -79,6 +85,32 @@ pub fn spawn_keep_awake(cfg: Arc<RwLock<Config>>, ui: Shared) {
             }
         })
         .ok();
+}
+
+/// Linux: org.freedesktop.ScreenSaver.Inhibit (GNOME, KDE Plasma, Xfce…). The desktop drops
+/// the request by itself if AccessNow exits, so the screen can never stay on by mistake.
+#[cfg(target_os = "linux")]
+fn screen_inhibit(on: bool, held: &mut Option<(ashpd::zbus::Connection, u32)>) {
+    use ashpd::zbus;
+    const NAME: &str = "org.freedesktop.ScreenSaver";
+    const PATH: &str = "/org/freedesktop/ScreenSaver";
+    if on == held.is_some() {
+        return;
+    }
+    if let Some((c, cookie)) = held.take() {
+        let _ = pollster::block_on(c.call_method(Some(NAME), PATH, Some(NAME), "UnInhibit", &(cookie,)));
+        return;
+    }
+    let r = pollster::block_on(async {
+        let c = zbus::Connection::session().await?;
+        let m = c.call_method(Some(NAME), PATH, Some(NAME), "Inhibit", &("AccessNow", "Someone is connected")).await?;
+        let cookie: u32 = m.body().deserialize()?;
+        Ok::<_, zbus::Error>((c, cookie))
+    });
+    match r {
+        Ok(x) => *held = Some(x),
+        Err(e) => tracing::info!("could not keep the screen on: {e}"),
+    }
 }
 
 // ------------------------------------------------ lid action (Windows) ---

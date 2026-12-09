@@ -282,7 +282,8 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
     let monitors = tokio::task::spawn_blocking(list_monitors).await.unwrap_or_default();
     let primary = crate::capture::primary_index();
     let ok = json!({"type":"ok","monitors":monitors,"monitor":primary,"control":ctx.allow_control(),
-                    "name":ctx.cfg.read().unwrap().name,"os":os_label()});
+                    "name":ctx.cfg.read().unwrap().name,"os":os_label(),
+                    "cursorInFrame":crate::capture::cursor_in_frame()});
     out_tx.send(text(ok)).await.ok();
 
     let streamer = {
@@ -293,6 +294,7 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
             let mut last_control = cfg.read().unwrap().allow_control;
             let mut last_frame = Instant::now();
             let mut last_err: Option<String> = None;
+            let mut last_in_frame = crate::capture::cursor_in_frame();
             let fps = 30u64;
             loop {
                 let t0 = Instant::now();
@@ -340,6 +342,14 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
                         None => json!({"type":"cursor","hidden":true}),
                     };
                     if out_tx.send(text(m)).await.is_err() {
+                        break;
+                    }
+                }
+                // Linux Wayland: the pointer may start being drawn into the picture once sharing is allowed
+                let in_frame = crate::capture::cursor_in_frame();
+                if in_frame != last_in_frame {
+                    last_in_frame = in_frame;
+                    if out_tx.send(text(json!({"type":"cursorInFrame","on":in_frame}))).await.is_err() {
                         break;
                     }
                 }

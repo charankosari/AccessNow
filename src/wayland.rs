@@ -65,7 +65,7 @@ pub struct Screen {
 
 enum Sess {
     Remote(RemoteDesktop, Session<RemoteDesktop>),
-    View(#[allow(dead_code)] Session<Screencast>),
+    View(Session<Screencast>),
 }
 
 struct Portal {
@@ -73,6 +73,8 @@ struct Portal {
     screens: Vec<Screen>,
     keyboard: bool,
     pointer: bool,
+    /// the desktop draws the pointer into the video
+    cursor_embedded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -102,6 +104,11 @@ fn now_ms() -> u64 {
 
 pub fn status() -> Status {
     STATE.lock().unwrap().status.clone()
+}
+
+/// Is the pointer drawn into the shared picture?
+pub fn cursor_in_frame() -> bool {
+    portal().is_some_and(|p| p.cursor_embedded)
 }
 
 fn portal() -> Option<Arc<Portal>> {
@@ -169,10 +176,18 @@ pub fn ensure() {
 
 fn stopped(why: &str) {
     let mut st = STATE.lock().unwrap();
-    if st.portal.is_some() {
+    if let Some(p) = st.portal.take() {
         warn!("Wayland screen sharing ended: {why}");
-        st.portal = None;
         st.status = Status::Failed(why.into());
+        // end the session too, so the desktop's "sharing" indicator goes away
+        std::thread::spawn(move || {
+            let _ = pollster::block_on(async {
+                match &p.sess {
+                    Sess::Remote(_, s) => s.close().await,
+                    Sess::View(s) => s.close().await,
+                }
+            });
+        });
     }
 }
 
@@ -244,10 +259,11 @@ async fn open_remote(token: Option<&str>) -> Result<(Portal, std::os::fd::OwnedF
         opts = opts.set_persist_mode(PersistMode::ExplicitlyRevoked).set_restore_token(token);
     }
     rd.select_devices(&session, opts).await.map_err(err)?.response().map_err(err)?;
+    let cursor = cursor_mode(&sc).await;
     let src = SelectSourcesOptions::default()
         .set_sources(SourceType::MONITOR)
         .set_multiple(true)
-        .set_cursor_mode(cursor_mode(&sc).await);
+        .set_cursor_mode(cursor);
     sc.select_sources(&session, src).await.map_err(err)?.response().map_err(err)?;
     let started = rd.start(&session, None, Default::default()).await.map_err(err)?.response().map_err(err)?;
     if let Some(t) = started.restore_token() {
@@ -263,6 +279,7 @@ async fn open_remote(token: Option<&str>) -> Result<(Portal, std::os::fd::OwnedF
         Portal {
             keyboard: dev.contains(DeviceType::KEYBOARD),
             pointer: dev.contains(DeviceType::POINTER),
+            cursor_embedded: cursor.is_some(),
             sess: Sess::Remote(rd, session),
             screens,
         },
@@ -273,10 +290,11 @@ async fn open_remote(token: Option<&str>) -> Result<(Portal, std::os::fd::OwnedF
 async fn open_view_only(token: Option<&str>) -> Result<(Portal, std::os::fd::OwnedFd), String> {
     let sc = Screencast::new().await.map_err(err)?;
     let session = sc.create_session(Default::default()).await.map_err(err)?;
+    let cursor = cursor_mode(&sc).await;
     let mut src = SelectSourcesOptions::default()
         .set_sources(SourceType::MONITOR)
         .set_multiple(true)
-        .set_cursor_mode(cursor_mode(&sc).await);
+        .set_cursor_mode(cursor);
     if sc.version() >= 4 {
         src = src.set_persist_mode(PersistMode::ExplicitlyRevoked).set_restore_token(token);
     }
@@ -290,7 +308,7 @@ async fn open_view_only(token: Option<&str>) -> Result<(Portal, std::os::fd::Own
         return Err("no screen was chosen".into());
     }
     let fd = sc.open_pipe_wire_remote(&session, Default::default()).await.map_err(err)?;
-    Ok((Portal { sess: Sess::View(session), screens, keyboard: false, pointer: false }, fd))
+    Ok((Portal { sess: Sess::View(session), screens, keyboard: false, pointer: false, cursor_embedded: cursor.is_some() }, fd))
 }
 
 fn save_token(t: &str) {
@@ -336,6 +354,8 @@ fn spawn_pipewire(portal: Arc<Portal>, fd: std::os::fd::OwnedFd) {
 struct StreamData {
     format: pipewire::spa::param::video::VideoInfoRaw,
     slot: Arc<Slot>,
+    /// when a frame was last kept (ms since START)
+    stored_at: u64,
 }
 
 fn run_pipewire(portal: &Portal, fd: std::os::fd::OwnedFd) -> Result<(), String> {
@@ -366,7 +386,7 @@ fn run_pipewire(portal: &Portal, fd: std::os::fd::OwnedFd) -> Result<(), String>
         .map_err(e)?;
         let ml = main_loop.clone();
         let listener = stream
-            .add_local_listener_with_user_data(StreamData { format: Default::default(), slot: screen.slot.clone() })
+            .add_local_listener_with_user_data(StreamData { format: Default::default(), slot: screen.slot.clone(), stored_at: 0 })
             .state_changed(move |_, _, old, new| match new {
                 StreamState::Error(msg) => {
                     stopped(&format!("Screen sharing stopped ({msg})"));
@@ -390,13 +410,20 @@ fn run_pipewire(portal: &Portal, fd: std::os::fd::OwnedFd) -> Result<(), String>
             })
             .process(|stream, d| {
                 let Some(mut buffer) = stream.dequeue_buffer() else { return };
-                if d.slot.wanted_until.load(Ordering::Relaxed) < now_ms() {
-                    return; // nobody is watching: don't spend time copying
+                // Nobody watching: keep only about one frame a second. The desktop only sends a
+                // new frame when the screen changes, so the last one must stay current for a
+                // viewer who connects while the screen is still.
+                let now = now_ms();
+                if d.slot.wanted_until.load(Ordering::Relaxed) < now && now.saturating_sub(d.stored_at) < 1000 {
+                    return;
                 }
                 let datas = buffer.datas_mut();
                 let Some(data) = datas.first_mut() else { return };
                 let size = d.format.size();
                 let (w, h) = (size.width as usize, size.height as usize);
+                if data.chunk().size() == 0 {
+                    return; // e.g. only the pointer moved (no picture in this buffer)
+                }
                 let (stride, offset) = (data.chunk().stride().max(0) as usize, data.chunk().offset() as usize);
                 let stride = if stride == 0 { w * 4 } else { stride };
                 let Some(bytes) = data.data() else { return };
@@ -420,6 +447,7 @@ fn run_pipewire(portal: &Portal, fd: std::os::fd::OwnedFd) -> Result<(), String>
                     px[3] = 255;
                 }
                 *d.slot.frame.lock().unwrap() = Some(Arc::new(Frame { width: w as u32, height: h as u32, rgba }));
+                d.stored_at = now;
                 d.slot.seq.fetch_add(1, Ordering::Relaxed);
             })
             .register()

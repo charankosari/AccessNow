@@ -100,6 +100,16 @@ fn wayland_monitors() -> Option<Vec<MonitorInfo>> {
     })
 }
 
+/// Is the pointer part of the captured picture? (Linux Wayland, when the desktop draws it in.)
+/// Then the viewer must not draw its own.
+pub fn cursor_in_frame() -> bool {
+    #[cfg(target_os = "linux")]
+    if crate::wayland::active() {
+        return crate::wayland::cursor_in_frame();
+    }
+    false
+}
+
 pub fn primary_index() -> usize {
     #[cfg(target_os = "linux")]
     if crate::wayland::active() {
