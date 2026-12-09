@@ -349,15 +349,19 @@ function onFrame(buf) {
 // ====================================================================
 // Layout: fit-to-screen + zoom + pan
 // ====================================================================
+// Empty space kept above and below the remote screen. The pointer in it stays on the screen's
+// top / bottom edge and keeps pushing, so a hidden Dock, taskbar or menu bar comes up without
+// having to hit the very last pixel.
+const EDGE = 32;
 function layout() {
   if (!S.cw) return;
   const sw = stage.clientWidth, sh = stage.clientHeight;
-  S.fit = Math.min(sw / S.cw, sh / S.ch);
+  S.fit = Math.min(sw / S.cw, Math.max(sh * 0.5, sh - 2 * EDGE) / S.ch);
   const s = S.fit * S.zoom;
   const vw = S.cw * s, vh = S.ch * s;
-  // center when smaller than the stage, clamp pan otherwise
+  // center when smaller than the stage, clamp pan otherwise (zoomed in: the edge space too)
   S.panX = vw <= sw ? (sw - vw) / 2 : Math.min(0, Math.max(sw - vw, S.panX));
-  S.panY = vh <= sh ? (sh - vh) / 2 : Math.min(0, Math.max(sh - vh, S.panY));
+  S.panY = vh <= sh - 2 * EDGE ? (sh - vh) / 2 : Math.min(EDGE, Math.max(sh - vh - EDGE, S.panY));
   view.style.width = vw + 'px'; view.style.height = vh + 'px';
   view.style.transform = `translate(${S.panX}px, ${S.panY}px)`;
   drawCursor();
@@ -437,13 +441,29 @@ stage.addEventListener('pointerdown', e => {
   const p = norm(e.clientX, e.clientY); localCursor(p);
   send({ t: 'mb', b: e.button, d: true, x: p.x, y: p.y });
 });
+// Pointer outside the picture (the edge space): keep pushing against that screen edge for a
+// moment, like a real mouse held against it (that is what brings up a hidden Dock).
+let edgeTimer = 0;
+function edgeHold(clientX, clientY) {
+  clearInterval(edgeTimer); edgeTimer = 0;
+  const r = view.getBoundingClientRect();
+  if (clientX > r.left && clientX < r.right - 1 && clientY > r.top && clientY < r.bottom - 1) return;
+  const p = norm(clientX, clientY);
+  let n = 0;
+  edgeTimer = setInterval(() => {
+    if (++n > 15 || !S.connected) { clearInterval(edgeTimer); edgeTimer = 0; return; }
+    send({ t: 'mm', x: +p.x.toFixed(5), y: +p.y.toFixed(5) });
+  }, 100);
+}
 stage.addEventListener('pointermove', e => {
   if (e.pointerType === 'touch') return touchMove(e);
   if (!S.connected) return;
   const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   const last = events[events.length - 1] || e;
   const p = norm(last.clientX, last.clientY); localCursor(p); queueMove(p);
+  edgeHold(last.clientX, last.clientY);
 });
+stage.addEventListener('pointerleave', () => { clearInterval(edgeTimer); edgeTimer = 0; });
 stage.addEventListener('pointerup', e => {
   if (e.pointerType === 'touch') return touchUp(e);
   if (!S.connected) return;
