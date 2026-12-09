@@ -10,8 +10,9 @@
 #   --windows  the Windows setup, silently (from Git Bash, MSYS2, Cygwin or WSL)
 #   --version  a specific release tag instead of the latest one
 #   --no-open  install only, don't open AccessNow afterwards
-#   --source   build from this cloned repository (needs Rust) instead of downloading.
-#              Also used automatically when run from a clone and no release can be downloaded.
+#   --source   build AccessNow on this computer instead of downloading it. Also used automatically
+#              when there is no release to download. Rust, the compiler and the libraries it needs
+#              are installed automatically.
 #
 # Asking for a system other than this one only downloads its installer into the current folder,
 # so you can copy it to that computer.
@@ -41,8 +42,9 @@ AccessNow installer: downloads the right build from GitHub Releases and installs
   --windows  the Windows setup, silently (from Git Bash, MSYS2, Cygwin or WSL)
   --version  a specific release tag instead of the latest one
   --no-open  install only, don't open AccessNow afterwards
-  --source   build from this cloned repository (needs Rust) instead of downloading;
-             also used automatically from a clone when no release can be downloaded
+  --source   build AccessNow on this computer instead of downloading it (also used
+             automatically when there is no release). Rust and the build tools are installed
+             automatically.
 
 Asking for another system than this one only downloads its installer into the current folder.
 With curl:  curl -fsSL https://raw.githubusercontent.com/charankosari/AccessNow/main/accessnow.sh | sh -s -- --linux
@@ -73,21 +75,24 @@ else
   BASE="https://github.com/$REPO/releases/download/$VERSION"
 fi
 
-fetch() { # fetch <asset> <file>
-  say "Downloading $1"
+fetch_url() { # fetch_url <url> <file>
   if command -v curl >/dev/null 2>&1; then
-    curl -fL --progress-bar -o "$2" "$BASE/$1" || return 1
+    curl -fL --progress-bar -o "$2" "$1" || return 1
   elif command -v wget >/dev/null 2>&1; then
-    wget -q --show-progress -O "$2" "$BASE/$1" || return 1
+    wget -q --show-progress -O "$2" "$1" || return 1
   else
     die "curl or wget is needed to download AccessNow"
   fi
 }
 
+fetch() { # fetch <asset> <file>
+  say "Downloading $1"
+  fetch_url "$BASE/$1" "$2"
+}
+
 no_release() {
   die "Could not download $1 ($VERSION release of $REPO).
-   Check your internet connection, or see https://github.com/$REPO/releases
-   To build it yourself instead:  git clone https://github.com/$REPO && sh AccessNow/accessnow.sh --source"
+   Check your internet connection, or see https://github.com/$REPO/releases"
 }
 
 fetch_or_die() { fetch "$1" "$2" || no_release "$1"; }
@@ -99,26 +104,49 @@ case "$0" in
   *) d=$(pwd) ;;
 esac
 if [ -n "$d" ] && [ -f "$d/Cargo.toml" ] && grep -q '^name = "accessnow"' "$d/Cargo.toml" 2>/dev/null; then SRC=$d; fi
-[ "$SOURCE" = 1 ] && [ -z "$SRC" ] && die "--source builds from the cloned repository. Run it from there:
-   git clone https://github.com/$REPO && sh AccessNow/accessnow.sh --source"
-
-# get <asset> <file>: download a release file. Fails (returns 1) when it should be built from
-# this clone instead: with --source, or when run from a clone and there is no release to download.
+# get <asset> <file>: download a release file. Fails (returns 1) when AccessNow should be built
+# on this computer instead: with --source, or when there is no release to download.
 get() {
   [ "$SOURCE" = 1 ] && return 1
   fetch "$1" "$2" && return 0
-  [ -n "$SRC" ] || no_release "$1"
-  warn "No $VERSION release with $1 to download: building AccessNow from this clone instead"
+  warn "No $VERSION release with $1 to download: building AccessNow on this computer instead."
+  warn "Everything the build needs is installed automatically; the first build takes a few minutes."
   SOURCE=1
   return 1
 }
 
+# The source code to build: this clone, or a copy downloaded into the cache folder
+# (kept between runs, so a second build only recompiles what changed).
+ensure_src() {
+  [ -n "$SRC" ] && return 0
+  case "$HERE" in
+    mac) SRC="$HOME/Library/Caches/AccessNow/source" ;;
+    *) SRC="${XDG_CACHE_HOME:-$HOME/.cache}/accessnow/source" ;;
+  esac
+  if [ "$VERSION" = latest ]; then REF=heads/main; else REF="tags/$VERSION"; fi
+  say "Downloading the AccessNow source code"
+  fetch_url "https://github.com/$REPO/archive/refs/$REF.tar.gz" "$TMP/source.tar.gz" \
+    || die "Could not download the source code of $REPO ($REF)"
+  mkdir -p "$SRC"
+  # replace the old copy but keep its build folder
+  find "$SRC" -mindepth 1 -maxdepth 1 ! -name target -exec rm -rf {} +
+  tar -xzf "$TMP/source.tar.gz" -C "$SRC" --strip-components=1 || die "Could not unpack the source code"
+}
+
+# Rust, installed for this user if it is missing (~/.cargo, no admin rights)
 need_rust() {
   [ -d "$HOME/.cargo/bin" ] && PATH="$HOME/.cargo/bin:$PATH"
   command -v cargo >/dev/null 2>&1 && return 0
-  die "Building AccessNow needs Rust. Install it with:
-   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-   then open a new terminal and run this script again"
+  say "Installing Rust (needed to build AccessNow; goes in ~/.cargo, no admin rights needed)"
+  if [ "$HERE" = windows ]; then
+    fetch_url https://win.rustup.rs/x86_64 "$TMP/rustup-init.exe" || die "Could not download the Rust installer"
+    "$TMP/rustup-init.exe" -y --profile minimal || die "The Rust installer failed"
+  else
+    fetch_url https://sh.rustup.rs "$TMP/rustup-init.sh" || die "Could not download the Rust installer"
+    sh "$TMP/rustup-init.sh" -y --profile minimal || die "The Rust installer failed"
+  fi
+  PATH="$HOME/.cargo/bin:$PATH"
+  command -v cargo >/dev/null 2>&1 || die "Rust was installed, but cargo is not found: open a new terminal and run this again"
 }
 
 as_root() {
@@ -175,19 +203,44 @@ user_install() { # user_install <binary>
 }
 
 # --------------------------------------------------------------------- Linux ---
+# C compiler and the libraries AccessNow links to (screen capture, input, Wayland portal, GUI)
+linux_deps() {
+  say "Installing the build tools and libraries (your password may be asked for)"
+  if command -v apt-get >/dev/null 2>&1; then
+    as_root apt-get update -qq && as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y \
+      build-essential pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev \
+      libxcb-randr0-dev libxcb-shm0-dev libdbus-1-dev libgbm-dev libegl-dev libgl-dev \
+      libwayland-dev libxkbcommon-dev
+  elif command -v dnf >/dev/null 2>&1; then
+    as_root dnf install -y gcc gcc-c++ make pkgconf-pkg-config clang-devel pipewire-devel \
+      libxcb-devel dbus-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
+      wayland-devel libxkbcommon-devel
+  elif command -v pacman >/dev/null 2>&1; then
+    as_root pacman -S --needed --noconfirm base-devel clang pipewire libxcb dbus mesa libxkbcommon wayland
+  elif command -v zypper >/dev/null 2>&1; then
+    as_root zypper --non-interactive install gcc gcc-c++ make pkg-config clang-devel pipewire-devel \
+      libxcb-devel dbus-1-devel Mesa-libgbm-devel Mesa-libEGL-devel Mesa-libGL-devel \
+      wayland-devel libxkbcommon-devel
+  else
+    warn "Unknown package manager: make sure a C compiler, pkg-config, clang and the development"
+    warn "packages of PipeWire, xcb, dbus, gbm, EGL, Wayland and xkbcommon are installed"
+    return 0
+  fi || warn "Could not install every build package; trying the build anyway"
+}
+
 build_linux() {
+  ensure_src
+  linux_deps
   need_rust
   say "Building AccessNow (the first build takes a few minutes)"
-  ( cd "$SRC" && cargo build --release ) || die "The build failed. On Ubuntu/Debian it needs:
-   sudo apt install build-essential pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev libdbus-1-dev libgbm-dev libegl-dev libgl-dev libwayland-dev libxkbcommon-dev"
+  ( cd "$SRC" && cargo build --release ) || die "The build failed (see the messages above)"
 }
 
 install_linux() {
   if [ "$SOURCE" = 0 ]; then
     case "$(uname -m)" in
       x86_64|amd64) ;;
-      *) [ -n "$SRC" ] || die "AccessNow downloads exist for 64-bit Intel/AMD Linux only (this is $(uname -m)).
-   Build it yourself:  git clone https://github.com/$REPO && sh AccessNow/accessnow.sh --source"
+      *) say "Downloads exist for 64-bit Intel/AMD only: building AccessNow for $(uname -m) instead"
          SOURCE=1 ;;
     esac
   fi
@@ -236,11 +289,24 @@ install_linux() {
 }
 
 # --------------------------------------------------------------------- macOS ---
+# Apple's command line tools (compiler, codesign, lipo): macOS shows its own install window
+need_xcode_tools() {
+  xcode-select -p >/dev/null 2>&1 && return 0
+  say "Installing Apple's command line tools: click Install in the window that opens, then wait"
+  xcode-select --install >/dev/null 2>&1 || true
+  waited=0
+  until xcode-select -p >/dev/null 2>&1; do
+    waited=$((waited + 5))
+    [ "$waited" -gt 3600 ] && die "Apple's command line tools are still not installed. Run: xcode-select --install, then this script again"
+    sleep 5
+  done
+  say "Command line tools installed"
+}
+
 build_mac() {
+  ensure_src
+  need_xcode_tools
   need_rust
-  xcode-select -p >/dev/null 2>&1 || die "Building needs Apple's command line tools. Install them with:
-   xcode-select --install
-   then run this script again"
   # this Mac's processor only (a universal build would take twice as long)
   case "$(uname -m)" in arm64|aarch64) ARCH=aarch64 ;; *) ARCH=x86_64 ;; esac
   say "Building AccessNow.app (the first build takes a few minutes)"
@@ -282,9 +348,11 @@ install_mac() {
 install_windows_source() {
   [ "$HERE" = windows ] || die "Building the Windows version works from Git Bash on Windows, not from WSL.
    In PowerShell, in the cloned folder:  cargo build --release; .\\target\\release\\accessnow.exe --install"
+  ensure_src
   need_rust
   say "Building AccessNow (the first build takes a few minutes)"
-  ( cd "$SRC" && cargo build --release ) || die "The build failed (see the messages above)"
+  ( cd "$SRC" && cargo build --release ) || die "The build failed (see the messages above).
+   Building on Windows also needs Visual Studio Build Tools with C++: https://visualstudio.microsoft.com/visual-cpp-build-tools/"
   powershell.exe -NoProfile -Command "Stop-Process -Name accessnow -ErrorAction SilentlyContinue" >/dev/null 2>&1 || true
   user_install "$SRC/target/release/accessnow.exe"
   say "AccessNow is installed (Start menu: AccessNow)"

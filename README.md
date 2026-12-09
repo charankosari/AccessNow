@@ -40,9 +40,10 @@ With curl, add the option like this: `curl -fsSL …/accessnow.sh | sh -s -- --l
 - `--mac` copies AccessNow.app to Applications. `--windows` runs the setup silently, from Git Bash or WSL.
 - If you pick a system other than the one you're on, the script only downloads that installer to the current folder, so you can copy it over.
 - `--version v1.2.3` installs a specific release. `--no-open` installs without opening the app.
-- `--source` builds from a cloned repository instead of downloading (needs [Rust](https://rustup.rs); on a Mac
-  also `xcode-select --install`). Run from a clone, the script does this by itself when there is no release to
-  download: `git clone https://github.com/charankosari/AccessNow && sh AccessNow/accessnow.sh`.
+- `--source` builds AccessNow on the computer instead of downloading it. The script also does this by itself
+  when there is no release to download. It installs what the build needs: Rust (in `~/.cargo`), Apple's command
+  line tools on a Mac (click **Install** when macOS asks), or the compiler and libraries on Linux through
+  apt/dnf/pacman/zypper (asks for your password). The first build takes a few minutes.
 
 AccessNow opens afterwards. On Linux and macOS, the **Welcome** card asks about internet sharing, start at login
 and keep awake. The Windows install uses the setup's defaults (all three on).
