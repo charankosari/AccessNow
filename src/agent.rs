@@ -443,8 +443,14 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
             }
             "ping" => { out_tx.send(text(json!({"type":"pong","ts":v["ts"]}))).await.ok(); }
             "mm" if control => {
-                let (x, y) = InputHandle::to_abs(&g, v["x"].as_f64().unwrap_or(0.0), v["y"].as_f64().unwrap_or(0.0));
+                let (nx, ny) = (v["x"].as_f64().unwrap_or(0.0), v["y"].as_f64().unwrap_or(0.0));
+                let (x, y) = InputHandle::to_abs(&g, nx, ny);
                 input.send(Cmd::Move(x, y));
+                // on the edge of the shown screen: push against it (opens a hidden dock)
+                let side = |n: f64| if n >= 1.0 { 1 } else if n <= 0.0 { -1 } else { 0 };
+                if cfg!(target_os = "linux") && (side(nx) != 0 || side(ny) != 0) {
+                    input.send(Cmd::Push(side(nx), side(ny)));
+                }
                 wake.notify_one();
             }
             "mb" if control => {

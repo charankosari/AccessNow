@@ -12,6 +12,10 @@ use crate::capture::Geom;
 
 pub enum Cmd {
     Move(i32, i32),
+    /// The pointer is on this screen edge (-1 / 1 per axis): push against it (Linux X11;
+    /// Wayland and macOS push from the move itself).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Push(i32, i32),
     Button(u8, bool),
     Scroll(i32, i32),
     Key(String, String, bool),
@@ -189,6 +193,16 @@ fn clipboard(c: &mut Option<arboard::Clipboard>) -> Result<&mut arboard::Clipboa
 fn apply(e: &mut Enigo, cmd: Cmd, held: &mut HashMap<String, Key>, buttons: &mut Vec<Button>) -> Result<(), String> {
     match cmd {
         Cmd::Move(x, y) => move_to(e, x, y)?,
+        #[cfg(target_os = "linux")]
+        Cmd::Push(dx, dy) => {
+            // X11 relative moves can only go right / down: that covers a bottom dock
+            let (dx, dy) = (dx.max(0) * EDGE_PUSH, dy.max(0) * EDGE_PUSH);
+            if dx != 0 || dy != 0 {
+                let _ = e.move_mouse(dx, dy, enigo::Coordinate::Rel);
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        Cmd::Push(..) => {}
         Cmd::Button(b, down) => {
             let btn = match b {
                 1 => Button::Middle,
@@ -270,6 +284,12 @@ fn move_to(e: &mut Enigo, x: i32, y: i32) -> Result<(), String> {
 fn move_to(e: &mut Enigo, x: i32, y: i32) -> Result<(), String> {
     e.move_mouse(x, y, enigo::Coordinate::Abs).map_err(|x| x.to_string())
 }
+
+/// How far a pointer on a screen edge is pushed against it (Linux): a hidden dock (the
+/// Ubuntu dock, GNOME's hot corner…) opens on pressure against the edge, not on a pointer
+/// that only lands on it.
+#[cfg(target_os = "linux")]
+pub const EDGE_PUSH: i32 = 8;
 
 #[cfg(windows)]
 fn location(_e: Option<&Enigo>) -> Option<(i32, i32)> {

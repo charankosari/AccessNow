@@ -539,6 +539,30 @@ pub fn apply(cmd: crate::input::Cmd, held: &mut Held) -> Result<(), String> {
                 let lx = (x - m.left).clamp(0, m.width as i32 - 1) as f64;
                 let ly = (y - m.top).clamp(0, m.height as i32 - 1) as f64;
                 block(rd.notify_pointer_motion_absolute(s, m.node, lx, ly, Default::default()))?;
+                // On an outer edge (no other screen beyond it) push against it, like a real
+                // mouse: that is what opens a hidden dock or a hot corner.
+                let (w, h) = (m.width as i32, m.height as i32);
+                let screen_at = |px: i32, py: i32| {
+                    p.screens.iter().any(|o| px >= o.left && py >= o.top && px < o.left + o.width as i32 && py < o.top + o.height as i32)
+                };
+                let push = crate::input::EDGE_PUSH;
+                let dx = if lx <= 0.0 && !screen_at(m.left - 1, y) {
+                    -push
+                } else if lx >= (w - 1) as f64 && !screen_at(m.left + w, y) {
+                    push
+                } else {
+                    0
+                };
+                let dy = if ly <= 0.0 && !screen_at(x, m.top - 1) {
+                    -push
+                } else if ly >= (h - 1) as f64 && !screen_at(x, m.top + h) {
+                    push
+                } else {
+                    0
+                };
+                if dx != 0 || dy != 0 {
+                    let _ = block(rd.notify_pointer_motion(s, dx as f64, dy as f64, Default::default()));
+                }
             }
         }
         Cmd::Button(b, down) if p.pointer => {
