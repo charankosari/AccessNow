@@ -256,7 +256,17 @@ fn move_to(_e: &mut Enigo, x: i32, y: i32) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+// enigo's macOS moves carry the movement reversed (and none at an edge), so the hidden Dock
+// never appears: send the move ourselves.
+#[cfg(target_os = "macos")]
+fn move_to(e: &mut Enigo, x: i32, y: i32) -> Result<(), String> {
+    if crate::macos::move_mouse(x, y) {
+        return Ok(());
+    }
+    e.move_mouse(x, y, enigo::Coordinate::Abs).map_err(|x| x.to_string())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 fn move_to(e: &mut Enigo, x: i32, y: i32) -> Result<(), String> {
     e.move_mouse(x, y, enigo::Coordinate::Abs).map_err(|x| x.to_string())
 }

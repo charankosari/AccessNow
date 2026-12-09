@@ -605,6 +605,47 @@ fn find_or_fetch_cloudflared() -> Result<std::path::PathBuf, String> {
 }
 
 static TUNNEL_PID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Changes whenever a cloudflared process starts or ends (a pending "address ready" check
+/// belongs to one process only).
+static TUNNEL_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A quick tunnel's address is printed before it works: until the tunnel is connected and
+/// the new name is known on the internet, opening it shows a Cloudflare error page. So the
+/// address is only shown once it really answers (or after a minute at most).
+async fn announce_when_ready(url: String, ui: Shared, run_id: u64) {
+    let probe = url.clone();
+    let ready = tokio::task::spawn_blocking(move || {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(5)))
+            .http_status_as_error(false)
+            .build()
+            .into();
+        let until = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < until {
+            if TUNNEL_GEN.load(Ordering::SeqCst) != run_id {
+                return false;
+            }
+            // 530 / 502 = Cloudflare does not reach the tunnel yet; no answer = name not known yet
+            if let Ok(r) = agent.get(&probe).call() {
+                if r.status().as_u16() < 500 {
+                    return true;
+                }
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        false
+    })
+    .await
+    .unwrap_or(false);
+    if TUNNEL_GEN.load(Ordering::SeqCst) != run_id {
+        return;
+    }
+    if !ready {
+        warn!("the public address does not answer yet; it can take another minute to work");
+    }
+    info!("PUBLIC address: {url}");
+    set_tunnel_state(&ui, "on", Some(url));
+}
 
 /// Kill the cloudflared process (internet sharing switched off, or the app closes).
 pub fn stop_tunnel() {
@@ -685,6 +726,10 @@ pub async fn run_tunnel(port: u16, ui: Shared, cfg: Arc<RwLock<Config>>) {
             }
         };
         TUNNEL_PID.store(child.id().unwrap_or(0), std::sync::atomic::Ordering::SeqCst);
+        let run_id = TUNNEL_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut quick_url: Option<String> = None;
+        let mut connected = false;
+        let mut announced = false;
         info!("internet sharing: starting");
         let mut lines = child.stderr.take().map(|e| tokio::io::BufReader::new(e).lines());
         let mut check = tokio::time::interval(Duration::from_millis(300));
@@ -705,13 +750,24 @@ pub async fn run_tunnel(port: u16, ui: Shared, cfg: Arc<RwLock<Config>>) {
                         } else if line.contains("ERR") && line.contains("token") {
                             warn!("tunnel: {line}");
                         }
-                    } else if let Some(start) = line.find("https://") {
-                        let rest = &line[start..];
-                        let end = rest.find(|c: char| c.is_whitespace() || c == '|').unwrap_or(rest.len());
-                        let url = &rest[..end];
-                        if url.ends_with(".trycloudflare.com") {
-                            info!("PUBLIC address: {url}");
-                            set_tunnel_state(&ui, "on", Some(url.to_string()));
+                    } else {
+                        if let Some(start) = line.find("https://") {
+                            let rest = &line[start..];
+                            let end = rest.find(|c: char| c.is_whitespace() || c == '|').unwrap_or(rest.len());
+                            let url = &rest[..end];
+                            if url.ends_with(".trycloudflare.com") {
+                                info!("internet sharing: got {url}, waiting until it works");
+                                quick_url = Some(url.to_string());
+                            }
+                        }
+                        if line.contains("Registered tunnel connection") {
+                            connected = true;
+                        }
+                        if connected && !announced {
+                            if let Some(url) = quick_url.clone() {
+                                announced = true;
+                                tokio::spawn(announce_when_ready(url, ui.clone(), run_id));
+                            }
                         }
                     }
                 }
@@ -726,6 +782,7 @@ pub async fn run_tunnel(port: u16, ui: Shared, cfg: Arc<RwLock<Config>>) {
             let _ = child.kill().await;
         }
         let _ = child.wait().await;
+        TUNNEL_GEN.fetch_add(1, Ordering::SeqCst);
         TUNNEL_PID.store(0, std::sync::atomic::Ordering::SeqCst);
         set_tunnel_state(&ui, if switched_off { "off" } else { "starting" }, None);
         if !switched_off {

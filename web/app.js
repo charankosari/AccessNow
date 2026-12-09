@@ -405,7 +405,11 @@ addEventListener('resize', layout);
 
 function norm(clientX, clientY) {
   const r = view.getBoundingClientRect();
-  return { x: Math.min(1, Math.max(0, (clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (clientY - r.top) / r.height)) };
+  // the last pixel row/column is the screen's edge (so a hidden Dock or taskbar can be reached)
+  return {
+    x: Math.min(1, Math.max(0, (clientX - r.left) / Math.max(1, r.width - 1))),
+    y: Math.min(1, Math.max(0, (clientY - r.top) / Math.max(1, r.height - 1))),
+  };
 }
 
 // ====================================================================
