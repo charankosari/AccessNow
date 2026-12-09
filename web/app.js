@@ -244,6 +244,8 @@ function onConnected(m) {
   S.monitor = m.monitor || 0;
   // Linux Wayland: the pointer is already drawn into the picture, so don't draw a second one
   S.cursorInFrame = !!m.cursorInFrame;
+  S.os = m.os || 'Windows';
+  setupKeysForOs();
   $('homeMsg').textContent = '';
   $('connectBtn').disabled = false;
   // remember device
@@ -493,11 +495,11 @@ function keyEvent(e, down) {
   if (tgt === $('kbInput')) return;                        // handled by the mobile keyboard logic
   if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.tagName === 'SELECT')) return;
   if (e.isComposing || e.keyCode === 229) return;
-  // Ctrl+V: let the browser fire its paste event first, so this device's clipboard is pasted
-  if (down && e.ctrlKey && !e.altKey && e.code === 'KeyV' && clipSyncOn() && S.control) return startPaste();
+  // Ctrl+V (⌘V on a Mac): let the browser fire its paste event first, so this device's clipboard is pasted
+  if (down && pasteMod(e) && !e.altKey && e.code === 'KeyV' && clipSyncOn() && S.control) return startPaste();
   e.preventDefault();
   if (!e.code && !e.key) return;
-  send({ t: 'k', code: e.code || '', key: e.key || '', d: down });
+  send({ t: 'k', code: swapCode(e.code || ''), key: e.key || '', d: down });
 }
 addEventListener('keydown', e => keyEvent(e, true));
 addEventListener('keyup', e => keyEvent(e, false));
@@ -560,7 +562,7 @@ function flushPendingClip() {
   if (copyWithSelection(text)) toast('Copied from the remote computer', 1500);
 }
 addEventListener('pointerdown', flushPendingClip, true);
-addEventListener('keydown', e => { if (!(e.ctrlKey && e.code === 'KeyV')) flushPendingClip(); }, true);
+addEventListener('keydown', e => { if (!(pasteMod(e) && e.code === 'KeyV')) flushPendingClip(); }, true);
 
 // ====================================================================
 // Touch: trackpad mode / direct mode, 2-finger scroll + pinch zoom
@@ -750,6 +752,101 @@ $('keybar').addEventListener('click', e => {
   }
   if (!$('keybar').hidden) kb.focus();
 });
+
+// ====================================================================
+// Keys for the remote computer's system: Mac shortcuts for a Mac, Windows ones for Windows…
+// ====================================================================
+const viewerMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
+const remoteMac = () => S.os === 'macOS';
+// Between a Mac and a PC, the key you copy / paste with is swapped: Ctrl on the PC acts as ⌘ on the
+// Mac (and ⌘ on a Mac as Ctrl on the PC), so the usual shortcuts just work. Can be switched off.
+const swapOn = () => viewerMac !== remoteMac() && localStorage.getItem('an_swapmods') !== '0';
+const SWAP = { ControlLeft: 'MetaLeft', ControlRight: 'MetaRight', MetaLeft: 'ControlLeft', MetaRight: 'ControlRight' };
+function swapCode(code) { return swapOn() && SWAP[code] ? SWAP[code] : code; }
+// the key this device copies / pastes with
+const pasteMod = e => viewerMac ? e.metaKey : e.ctrlKey;
+
+const COMBOS = {
+  macOS: [
+    ['MetaLeft,Tab', 'Switch apps (⌘ Tab)'],
+    ['MetaLeft,Space', 'Spotlight search (⌘ Space)'],
+    ['ControlLeft,ArrowUp', 'Mission Control (⌃ ↑)'],
+    ['ControlLeft,ArrowDown', 'App windows (⌃ ↓)'],
+    ['MetaLeft,AltLeft,KeyD', 'Show / hide Dock (⌘ ⌥ D)'],
+    ['MetaLeft,AltLeft,Escape', 'Force Quit (⌘ ⌥ Esc)'],
+    ['MetaLeft,KeyQ', 'Quit app (⌘ Q)'],
+    ['MetaLeft,KeyW', 'Close window (⌘ W)'],
+    ['MetaLeft,KeyC', 'Copy (⌘ C)'],
+    ['MetaLeft,KeyV', 'Paste (⌘ V)'],
+    ['MetaLeft,KeyX', 'Cut (⌘ X)'],
+    ['MetaLeft,KeyZ', 'Undo (⌘ Z)'],
+    ['MetaLeft,KeyA', 'Select all (⌘ A)'],
+    ['MetaLeft,KeyS', 'Save (⌘ S)'],
+    ['MetaLeft,ShiftLeft,Digit3', 'Screenshot (⌘ ⇧ 3)'],
+    ['MetaLeft,ShiftLeft,Digit4', 'Screenshot of an area (⌘ ⇧ 4)'],
+    ['ControlLeft,MetaLeft,KeyQ', 'Lock screen (⌃ ⌘ Q)'],
+  ],
+  Windows: [
+    ['AltLeft,Tab', 'Alt + Tab'],
+    ['MetaLeft', 'Start'],
+    ['MetaLeft,KeyD', 'Show desktop (Win + D)'],
+    ['MetaLeft,KeyR', 'Run (Win + R)'],
+    ['MetaLeft,KeyE', 'Files (Win + E)'],
+    ['ControlLeft,ShiftLeft,Escape', 'Task Manager'],
+    ['AltLeft,F4', 'Close window (Alt + F4)'],
+    ['ControlLeft,KeyC', 'Copy (Ctrl + C)'],
+    ['ControlLeft,KeyV', 'Paste (Ctrl + V)'],
+    ['ControlLeft,KeyX', 'Cut (Ctrl + X)'],
+    ['ControlLeft,KeyZ', 'Undo (Ctrl + Z)'],
+    ['ControlLeft,KeyA', 'Select all (Ctrl + A)'],
+    ['ControlLeft,KeyS', 'Save (Ctrl + S)'],
+    ['MetaLeft,ShiftLeft,KeyS', 'Screenshot of an area (Win + Shift + S)'],
+    ['MetaLeft,KeyL', 'Lock (Win + L)'],
+    ['PrintScreen', 'Print Screen'],
+  ],
+  Linux: [
+    ['AltLeft,Tab', 'Alt + Tab'],
+    ['MetaLeft', 'Activities / Super'],
+    ['ControlLeft,AltLeft,KeyT', 'Terminal (Ctrl + Alt + T)'],
+    ['AltLeft,F4', 'Close window (Alt + F4)'],
+    ['ControlLeft,KeyC', 'Copy (Ctrl + C)'],
+    ['ControlLeft,KeyV', 'Paste (Ctrl + V)'],
+    ['ControlLeft,KeyX', 'Cut (Ctrl + X)'],
+    ['ControlLeft,KeyZ', 'Undo (Ctrl + Z)'],
+    ['ControlLeft,KeyA', 'Select all (Ctrl + A)'],
+    ['ControlLeft,KeyS', 'Save (Ctrl + S)'],
+    ['MetaLeft,KeyL', 'Lock (Super + L)'],
+    ['PrintScreen', 'Screenshot (Print Screen)'],
+  ],
+};
+function setupKeysForOs() {
+  const mac = remoteMac(), os = COMBOS[S.os] ? S.os : 'Windows';
+  const box = $('combos'); box.innerHTML = '';
+  for (const [codes, label] of COMBOS[os]) {
+    const b = document.createElement('button'); b.dataset.combo = codes; b.textContent = label; box.appendChild(b);
+  }
+  // on-screen modifier keys (phones / tablets)
+  $('kbCtrl').textContent = mac ? '⌃ Control' : 'Ctrl';
+  $('kbAlt').textContent = mac ? '⌥ Option' : 'Alt';
+  $('kbMeta').textContent = mac ? '⌘ Cmd' : os === 'Linux' ? 'Super' : 'Win';
+  // Mac: ⌘ is the key used most, so put it first
+  if (mac) $('kbMeta').parentNode.prepend($('kbMeta')); else $('kbAlt').after($('kbMeta'));
+  document.querySelectorAll('.modNames').forEach(el => el.textContent = mac ? '⌘ Cmd, ⌃ Control, ⌥ Option, Shift' : os === 'Linux' ? 'Ctrl, Alt, Shift, Super' : 'Ctrl, Alt, Shift, Win');
+  $('helpFull').textContent = mac ? '⌘ Tab, ⌘ Space and Esc' : 'Alt+Tab, Win key and Esc';
+  $('helpKeys').textContent = mac ? '⌘ Tab, Spotlight, Mission Control, Force Quit, ⌘ C / V' : os === 'Linux' ? 'Alt+Tab, Super, Terminal, Ctrl+C / V' : 'Alt+Tab, Task Manager, Win+D, Ctrl+C / V';
+  $('btnKeys').title = mac ? 'Mac shortcuts: ⌘ Tab, Spotlight, Force Quit, F-keys…' : 'Shortcuts: Alt+Tab, Ctrl+C, F-keys…';
+  // Ctrl <-> ⌘ swap between a Mac and a PC
+  const mixed = viewerMac !== mac;
+  $('swapRow').hidden = !mixed || isTouch;
+  $('swapMods').checked = swapOn();
+  $('swapLabel').textContent = viewerMac ? 'Use ⌘ as Ctrl (⌘C / ⌘V copy and paste there)' : 'Use Ctrl as ⌘ (Ctrl+C / Ctrl+V copy and paste on the Mac)';
+  $('clipKeys').textContent = viewerMac ? '⌘C / ⌘V' : 'Ctrl+C / Ctrl+V';
+}
+$('swapMods').onchange = e => {
+  send({ t: 'release' });
+  localStorage.setItem('an_swapmods', e.target.checked ? '1' : '0');
+  toast(e.target.checked ? 'Copy / paste keys matched to the other computer' : 'Keys sent exactly as pressed', 2000);
+};
 
 // combos menu
 const fk = document.querySelector('.fkeys');

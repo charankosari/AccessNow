@@ -101,7 +101,7 @@
         <tr><td>Two-finger drag</td><td>Scroll</td></tr>
         <tr><td>Pinch</td><td>Zoom in/out (picture switches to full sharpness)</td></tr>
         <tr><td>Two-finger tap</td><td>Right-click</td></tr>
-        <tr><td>⌨ Keyboard</td><td>Type. The bar above it has Ctrl, Alt, Shift, Win (tap once = held for the next key), Esc, Tab, arrows…</td></tr>
+        <tr><td>⌨ Keyboard</td><td>Type. The bar above it has <span class="modNames">Ctrl, Alt, Shift, Win</span> (tap once = held for the next key), Esc, Tab, arrows…</td></tr>
         <tr><th colspan="2">Trackpad mode</th></tr>
         <tr><td>Drag one finger</td><td>Move the pointer like a laptop touchpad</td></tr>
         <tr><td>Tap</td><td>Click where the pointer is</td></tr>
@@ -112,8 +112,8 @@
       <table class="help">
         <tr><th colspan="2">Mouse and keyboard</th></tr>
         <tr><td>Mouse / wheel / keys</td><td>Work exactly as on that computer</td></tr>
-        <tr><td>⛶ Full screen</td><td>Also sends Alt+Tab, Win key and Esc (Chrome / Edge)</td></tr>
-        <tr><td>Keys menu</td><td>Shortcuts: Alt+Tab, Task Manager, Win+D, Ctrl+C / V, F1–F12…</td></tr>
+        <tr><td>⛶ Full screen</td><td>Also sends <span id="helpFull">Alt+Tab, Win key and Esc</span> (Chrome / Edge)</td></tr>
+        <tr><td>Keys menu</td><td>Shortcuts: <span id="helpKeys">Alt+Tab, Task Manager, Win+D, Ctrl+C / V</span>, F1–F12…</td></tr>
         <tr><td>− / +</td><td>Zoom; the view follows the pointer</td></tr>
       </table>
     </div>
@@ -121,10 +121,10 @@
   </div>
 
   <div id="keybar" hidden>
-    <button data-mod="ControlLeft">Ctrl</button>
-    <button data-mod="AltLeft">Alt</button>
+    <button data-mod="ControlLeft" id="kbCtrl">Ctrl</button>
+    <button data-mod="AltLeft" id="kbAlt">Alt</button>
     <button data-mod="ShiftLeft">Shift</button>
-    <button data-mod="MetaLeft">Win</button>
+    <button data-mod="MetaLeft" id="kbMeta">Win</button>
     <button data-key="Escape">Esc</button>
     <button data-key="Tab">Tab</button>
     <button data-key="ArrowLeft">←</button>
@@ -141,27 +141,14 @@
   </div>
 
   <div id="keysMenu" class="menu" hidden>
-    <button data-combo="AltLeft,Tab">Alt + Tab</button>
-    <button data-combo="MetaLeft">Start / Super</button>
-    <button data-combo="MetaLeft,KeyD">Show desktop (Win + D)</button>
-    <button data-combo="MetaLeft,KeyR">Run (Win + R)</button>
-    <button data-combo="MetaLeft,KeyE">Files (Win + E)</button>
-    <button data-combo="ControlLeft,ShiftLeft,Escape">Task Manager</button>
-    <button data-combo="AltLeft,F4">Close window (Alt + F4)</button>
-    <button data-combo="ControlLeft,KeyC">Copy (Ctrl + C)</button>
-    <button data-combo="ControlLeft,KeyV">Paste (Ctrl + V)</button>
-    <button data-combo="ControlLeft,KeyX">Cut (Ctrl + X)</button>
-    <button data-combo="ControlLeft,KeyZ">Undo (Ctrl + Z)</button>
-    <button data-combo="ControlLeft,KeyA">Select all (Ctrl + A)</button>
-    <button data-combo="ControlLeft,KeyS">Save (Ctrl + S)</button>
-    <button data-combo="MetaLeft,KeyL">Lock (Win + L)</button>
-    <button data-combo="PrintScreen">Print Screen</button>
+    <label class="check" id="swapRow" hidden><input type="checkbox" id="swapMods"> <span id="swapLabel"></span></label>
+    <div id="combos"></div>
     <div class="fkeys"></div>
   </div>
 
   <div id="clipDlg" class="dialog" hidden>
     <h3>Clipboard</h3>
-    <label class="check"><input type="checkbox" id="clipSync"> Sync automatically: Ctrl+C / Ctrl+V work between both devices</label>
+    <label class="check"><input type="checkbox" id="clipSync"> Sync automatically: <span id="clipKeys">Ctrl+C / Ctrl+V</span> work between both devices</label>
     <textarea id="clipText" placeholder="Paste or type text here…"></textarea>
     <div class="row">
       <button id="clipSend" class="primary">Copy to remote</button>
