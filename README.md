@@ -25,6 +25,25 @@ so there is nothing to install there. You can also add the page to the home scre
 **Free to use, no account needed, open source (Apache-2.0).** Internet access goes through Cloudflare's free quick tunnel,
 which needs no sign-up and costs nothing.
 
+## One-command install
+
+Run this on the computer you want to control. It detects the system and installs the right download:
+
+| System | Command |
+|---|---|
+| Linux / macOS | `curl -fsSL https://raw.githubusercontent.com/charankosari/AccessNow/main/accessnow.sh \| sh` |
+| Windows (PowerShell) | `irm https://raw.githubusercontent.com/charankosari/AccessNow/main/accessnow.ps1 \| iex` |
+
+To pick the system yourself, use `sh accessnow.sh --linux`, `--mac`, `--windows` or `--auto` (the default).
+With curl, add the option like this: `curl -fsSL …/accessnow.sh | sh -s -- --linux`.
+- `--linux` installs the `.deb` on Ubuntu, Debian and Mint (asks for your password). On other distributions it installs for your user only.
+- `--mac` copies AccessNow.app to Applications. `--windows` runs the setup silently, from Git Bash or WSL.
+- If you pick a system other than the one you're on, the script only downloads that installer to the current folder, so you can copy it over.
+- `--version v1.2.3` installs a specific release. `--no-open` installs without opening the app.
+
+AccessNow opens afterwards. On Linux and macOS, the **Welcome** card asks about internet sharing, start at login
+and keep awake. The Windows install uses the setup's defaults (all three on).
+
 ## Quick start (for everyone)
 
 1. On the computer you want to control, download **`AccessNow-Setup.exe`** from the **Releases** page and open it.
