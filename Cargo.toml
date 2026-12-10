@@ -11,7 +11,9 @@ default = ["agent"]
 # (e.g. for a VPS / Docker) with: cargo build --release --no-default-features
 agent = ["dep:arboard", "dep:eframe", "dep:enigo", "dep:fast_image_resize", "dep:jpeg-encoder",
          "dep:ureq", "dep:xcap", "dep:local-ip-address", "dep:qrcode",
-         "dep:ashpd", "dep:pipewire", "dep:pollster"]
+         "dep:ashpd", "dep:pipewire", "dep:pollster", "dep:windows", "dep:windows-core",
+         "dep:block2", "dep:dispatch2", "dep:objc2", "dep:objc2-core-audio-types", "dep:objc2-core-foundation",
+         "dep:objc2-core-media", "dep:objc2-foundation", "dep:objc2-screen-capture-kit"]
 
 [profile.release]
 opt-level = 3
@@ -46,6 +48,20 @@ xcap = { version = "0.9.11", optional = true }
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.101.0", features = ["Win32_UI_HiDpi", "Win32_System_Console", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Power", "Win32_System_DataExchange"] }
+# Sound sharing (WASAPI). Same version as xcap uses.
+windows = { version = "0.62.2", optional = true, features = ["Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
+windows-core = { version = "0.62.2", optional = true }
+
+# Sound sharing (ScreenCaptureKit). Same versions as xcap uses.
+[target."cfg(target_os = \"macos\")".dependencies]
+block2 = { version = "0.6.2", optional = true }
+dispatch2 = { version = "0.3.1", optional = true }
+objc2 = { version = "0.6.4", optional = true }
+objc2-core-audio-types = { version = "0.3.2", optional = true }
+objc2-core-foundation = { version = "0.3.2", optional = true }
+objc2-core-media = { version = "0.3.2", optional = true, features = ["CMBlockBuffer", "CMSampleBuffer", "CMTime", "objc2-core-audio-types"] }
+objc2-foundation = { version = "0.3.2", optional = true, features = ["NSArray", "NSError", "NSString"] }
+objc2-screen-capture-kit = { version = "0.3.2", optional = true, features = ["SCShareableContent", "SCStream", "block2", "dispatch2", "objc2-core-media"] }
 
 # Wayland (Ubuntu, Fedora, Debian… by default): screen + input through the desktop's
 # Remote Desktop portal and a PipeWire video stream. Already used by xcap, so no new libraries.

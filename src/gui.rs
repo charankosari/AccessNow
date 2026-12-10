@@ -568,7 +568,7 @@ impl App {
         });
     }
 
-    fn settings_card(&mut self, ui: &mut egui::Ui, allow: bool) {
+    fn settings_card(&mut self, ui: &mut egui::Ui, state: &crate::agent::UiState, allow: bool) {
         card(ui, "Settings", |ui| {
             let mut a = allow;
             let (desc, col) = if allow {
@@ -592,6 +592,19 @@ impl App {
             if setting_row(ui, "Share clipboard", desc, col, &mut clip) {
                 let mut c = self.cfg.write().unwrap();
                 c.clipboard = clip;
+                c.save();
+            }
+            ui.separator();
+
+            let mut sound = self.cfg.read().unwrap().sound;
+            let (desc, col) = match (&state.sound_error, sound) {
+                (Some(e), true) => (format!("Not working · {e}"), RED),
+                (_, true) => ("On · viewers hear what this computer plays (not the microphone)".to_string(), GREEN),
+                (_, false) => ("Off · viewers see the screen without sound".to_string(), MUTED),
+            };
+            if setting_row(ui, "Share sound", &desc, col, &mut sound) {
+                let mut c = self.cfg.write().unwrap();
+                c.sound = sound;
                 c.save();
             }
             ui.separator();
@@ -682,7 +695,7 @@ impl eframe::App for App {
                     ui.add_space(12.0);
                     self.sessions_card(ui, &state);
                     ui.add_space(12.0);
-                    self.settings_card(ui, allow);
+                    self.settings_card(ui, &state, allow);
                     ui.add_space(10.0);
                     ui.add(egui::Label::new(
                         RichText::new("Closing this window stops sharing completely: nobody can see or control this computer until you open AccessNow again.")

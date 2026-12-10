@@ -2,7 +2,8 @@
 # Package target/release/accessnow as dist/accessnow-linux-<arch>.deb (Ubuntu, Debian, Mint, Pop!_OS…).
 # Run after `cargo build --release` on the oldest system you want to support (CI: Ubuntu 22.04).
 # Installs /usr/bin/accessnow, the app-menu entry and the icon; the runtime libraries are
-# worked out from the binary itself with dpkg-shlibdeps.
+# worked out from the binary itself with dpkg-shlibdeps, plus the keyboard libraries the
+# window loads when it opens (without libxkbcommon-x11 it cannot open on X11).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -33,8 +34,8 @@ Version: $VER
 Architecture: $ARCH
 Maintainer: AccessNow <https://github.com/charankosari/AccessNow>
 Installed-Size: $(du -sk "$ROOT/usr" | cut -f1)
-Depends: ${DEPS:-libc6}
-Recommends: xdg-desktop-portal, pipewire, libxkbcommon0, libwayland-client0, libegl1, libgl1
+Depends: ${DEPS:-libc6}, libxkbcommon0, libxkbcommon-x11-0
+Recommends: pulseaudio-utils, xdg-desktop-portal, pipewire, libwayland-client0, libegl1, libgl1
 Section: net
 Priority: optional
 Homepage: https://github.com/charankosari/AccessNow

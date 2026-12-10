@@ -27,6 +27,8 @@ pub struct UiState {
     pub tunnel: String,
     pub relay_url: String,
     pub sessions: Vec<(u64, String, Instant)>,
+    /// why the sound can't be recorded, if it can't
+    pub sound_error: Option<String>,
 }
 
 pub type Shared = Arc<Mutex<UiState>>;
@@ -283,7 +285,8 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
     let primary = crate::capture::primary_index();
     let ok = json!({"type":"ok","monitors":monitors,"monitor":primary,"control":ctx.allow_control(),
                     "name":ctx.cfg.read().unwrap().name,"os":os_label(),
-                    "cursorInFrame":crate::capture::cursor_in_frame()});
+                    "cursorInFrame":crate::capture::cursor_in_frame(),
+                    "sound":ctx.cfg.read().unwrap().sound});
     out_tx.send(text(ok)).await.ok();
 
     let streamer = {
@@ -391,10 +394,20 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
                 if primed && seq.is_some() && seq == last_seq {
                     continue;
                 }
-                last_seq = seq;
                 let (tx, rx) = oneshot::channel();
                 input.send(Cmd::ClipGet(tx));
-                let Ok(Ok(s)) = rx.await else { continue };
+                let s = match rx.await {
+                    Ok(Ok(s)) => s,
+                    // Empty, or a picture: that is known now, so the next text copied is a new one.
+                    Ok(Err(e)) if e == crate::input::CLIP_NO_TEXT => {
+                        last_seq = seq;
+                        primed = true;
+                        continue;
+                    }
+                    // in use by another program: try again
+                    _ => continue,
+                };
+                last_seq = seq;
                 let h = hash_text(&s);
                 let changed = {
                     let mut k = known.lock().unwrap();
@@ -410,6 +423,41 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
                     }
                 }
                 primed = true;
+            }
+        })
+    };
+
+    // ---- sound: recorded while it is shared here and the viewer wants to hear it
+    let sound_wanted = Arc::new(AtomicBool::new(false));
+    let sound_watch = {
+        let (wanted, ui, cfg, out_tx) = (sound_wanted.clone(), ctx.ui.clone(), ctx.cfg.clone(), out_tx.clone());
+        // A viewer on this same computer would be recorded again and again: a loud echo.
+        let here = ip.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
+            || ui.lock().unwrap().lan.iter().any(|u| u.contains(&format!("//{ip}:")));
+        tokio::spawn(async move {
+            let mut last_on = None;
+            let mut told = false;
+            let mut recording: Option<crate::audio::Capture> = None;
+            loop {
+                let on = cfg.read().unwrap().sound;
+                if last_on.replace(on).is_some_and(|last| last != on)
+                    && out_tx.send(text(json!({"type":"sound","on":on}))).await.is_err()
+                {
+                    break;
+                }
+                let want = on && wanted.load(Ordering::Relaxed);
+                if want && here {
+                    if !told {
+                        told = true;
+                        let m = "No sound here: this is the same computer, it would echo";
+                        out_tx.send(text(json!({"type":"info","message":m}))).await.ok();
+                    }
+                } else if want && recording.is_none() {
+                    recording = Some(crate::audio::start(out_tx.clone(), ui.clone()));
+                } else if !want {
+                    recording = None;
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
             }
         })
     };
@@ -492,6 +540,7 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
             }
             "full" => { let _ = cap.send(CapReq::Full); wake.notify_one(); }
             "clip_sync" => clip_sync.store(v["on"].as_bool().unwrap_or(false), Ordering::Relaxed),
+            "sound" => sound_wanted.store(v["on"].as_bool().unwrap_or(false), Ordering::Relaxed),
             "clip_get" | "clip_set" if !ctx.share_clipboard() => {
                 let m = "Clipboard sharing is turned off on that computer";
                 out_tx.send(text(json!({"type":"info","message":m}))).await.ok();
@@ -531,6 +580,7 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
     // ---- cleanup
     streamer.abort();
     clip_watch.abort();
+    sound_watch.abort();
     input.send(Cmd::ReleaseAll);
     drop(cap);
     drop(out_tx);

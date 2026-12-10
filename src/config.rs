@@ -24,6 +24,9 @@ pub struct Config {
     /// Viewers may read and write this computer's clipboard (copy / paste between the two).
     #[serde(default = "yes")]
     pub clipboard: bool,
+    /// Viewers hear what this computer plays (never the microphone).
+    #[serde(default)]
+    pub sound: bool,
     /// Publish on a free Cloudflare address (quick tunnel, or a named tunnel when a token is set).
     #[serde(default)]
     pub tunnel: bool,
@@ -126,6 +129,7 @@ impl Config {
                 port: 8080,
                 allow_control: true,
                 clipboard: true,
+                sound: false,
                 tunnel: false,
                 tunnel_token: String::new(),
                 public_url: String::new(),

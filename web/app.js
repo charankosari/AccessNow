@@ -230,6 +230,10 @@ function onMessage(m) {
       if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(m.text || '').then(() => toast('Remote clipboard copied to this device'), () => {});
       break;
     case 'info': toast(m.message); break;
+    case 'sound':
+      S.sound = !!m.on; updateSoundUi();
+      toast(S.sound ? 'That computer now shares its sound' : 'That computer stopped sharing its sound', 2500);
+      break;
     case 'control':
       S.control = !!m.on; updateControlUi();
       toast(S.control ? 'Remote control is ON – you can click and type' : 'Remote control was turned OFF – view only', 3500);
@@ -274,6 +278,8 @@ function onConnected(m) {
   S.autoSharp = false; setRightNext(false);
   send({ t: 'settings', preset: q, monitor: S.monitor });
   send({ t: 'clip_sync', on: clipSyncOn() });
+  S.sound = m.sound;
+  startSound(); setSoundWanted();
   S.zoom = 1; S.panX = S.panY = 0;
   hideOverlay();
   if (!localStorage.getItem('an_help_seen')) { $('helpDlg').hidden = false; localStorage.setItem('an_help_seen', '1'); }
@@ -297,6 +303,7 @@ function leaveSession(closeWs = true) {
   S.wantClose = true;
   if (closeWs && S.ws) { send({ t: 'release' }); S.ws.close(); }
   S.connected = false;
+  if (SND.gain) SND.gain.gain.value = 0;
   $('session').hidden = true; $('home').hidden = false;
   $('keybar').hidden = true; $('keysMenu').hidden = true; $('clipDlg').hidden = true; $('helpDlg').hidden = true; $('viewOnly').hidden = true;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -331,6 +338,7 @@ function decode(bytes) {
 
 function onFrame(buf) {
   const dv = new DataView(buf);
+  if (dv.getUint8(0) === 2) return onSound(dv);
   if (dv.getUint8(0) !== 1) return;
   const w = dv.getUint16(1), h = dv.getUint16(3), seq = dv.getUint32(5), n = dv.getUint16(9);
   S.stats.bytes += buf.byteLength;
@@ -347,6 +355,92 @@ function onFrame(buf) {
     S.stats.frames++;
   }).catch(() => {}).then(() => send({ t: 'ack', seq }));
 }
+
+// ====================================================================
+// Sound of the remote computer (when "Share sound" is on there)
+// ====================================================================
+const soundOn = () => localStorage.getItem('an_sound') !== '0';
+const SND = { ctx: null, gain: null, next: 0, skipping: false };
+const SND_DELAY = 0.12, SND_MAX = 0.35; // seconds buffered: to start with / before catching up
+
+// IMA ADPCM, mirrors src/audio.rs
+const ADPCM_STEPS = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
+  107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060,
+  1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845,
+  8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767];
+const ADPCM_INDEX = [-1, -1, -1, -1, 2, 4, 6, 8];
+function decodeSound(dv, frames, channel, out) {
+  let value = dv.getInt16(8 + channel * 4), index = dv.getUint8(10 + channel * 4);
+  const shift = channel * 4;
+  for (let i = 0; i < frames; i++) {
+    const code = dv.getUint8(16 + i) >> shift & 15;
+    const size = (2 * (code & 7) + 1) * ADPCM_STEPS[index] >> 3;
+    value = Math.max(-32768, Math.min(32767, code & 8 ? value - size : value + size));
+    index = Math.max(0, Math.min(88, index + ADPCM_INDEX[code & 7]));
+    out[i] = value / 32768;
+  }
+}
+
+function onSound(dv) {
+  S.stats.bytes += dv.byteLength;
+  const ctx = SND.ctx;
+  if (!ctx || !soundOn() || dv.getUint8(1) !== 2) return;
+  if (ctx.state !== 'running') return soundBlocked();
+  const frames = dv.getUint16(2), now = ctx.currentTime;
+  // ran dry (or the first sound after silence): buffer a little, so small delays are not heard
+  if (SND.next < now + 0.005) SND.next = now + SND_DELAY;
+  // a slow moment delivered a lot at once: skip some, so the sound stays with the picture
+  if (SND.next - now > SND_MAX) SND.skipping = true;
+  if (SND.skipping && SND.next - now > SND_DELAY) return;
+  SND.skipping = false;
+  const buf = ctx.createBuffer(2, frames, dv.getUint32(4));
+  decodeSound(dv, frames, 0, buf.getChannelData(0));
+  decodeSound(dv, frames, 1, buf.getChannelData(1));
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.connect(SND.gain); src.start(SND.next);
+  SND.next += buf.duration;
+}
+
+// Browsers only start sound during a click, tap or key press.
+let soundHintAt = -1e9;
+function soundBlocked() {
+  if (performance.now() - soundHintAt < 30000) return;
+  soundHintAt = performance.now();
+  toast(isTouch ? 'Tap the screen to hear the sound' : 'Click or press a key to hear the sound', 4000);
+}
+function startSound() {
+  if (!soundOn()) return;
+  if (!SND.ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    // the rate the sound arrives in, so the pieces join without clicks
+    try { SND.ctx = new AC({ sampleRate: 48000 }); } catch { SND.ctx = new AC(); }
+    SND.gain = SND.ctx.createGain(); SND.gain.connect(SND.ctx.destination);
+  }
+  if (SND.ctx.state !== 'running') SND.ctx.resume().catch(() => {});
+}
+for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown', 'submit']) {
+  addEventListener(ev, () => {
+    if ((S.connected || ev === 'submit' || ev === 'click') && (!SND.ctx || SND.ctx.state !== 'running')) startSound();
+  }, true);
+}
+function setSoundWanted() {
+  send({ t: 'sound', on: soundOn() });
+  if (SND.gain) SND.gain.gain.value = soundOn() && S.connected ? 1 : 0; // what is buffered goes quiet at once
+  updateSoundUi();
+}
+function updateSoundUi() {
+  const b = $('btnSound');
+  b.hidden = S.sound === undefined; // an older AccessNow on that computer
+  b.textContent = S.sound && soundOn() ? '🔊' : '🔇';
+  b.title = !S.sound ? 'Sound is not shared by that computer' : soundOn() ? 'Mute the sound' : 'Play the sound of that computer';
+}
+$('btnSound').onclick = () => {
+  if (!S.sound) return toast('To hear that computer, turn on “Share sound” in its AccessNow window', 4000);
+  localStorage.setItem('an_sound', soundOn() ? '0' : '1');
+  startSound(); setSoundWanted();
+  toast(soundOn() ? 'Sound on' : 'Sound muted on this device', 1500);
+};
 
 // ====================================================================
 // Layout: fit-to-screen + zoom + pan

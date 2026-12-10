@@ -37,6 +37,9 @@ jobs:
           sudo apt-get install -y build-essential pkg-config libclang-dev \
             libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev \
             libdbus-1-dev libgbm-dev libegl-dev libgl-dev libwayland-dev libxkbcommon-dev
+          # 22.04 keeps the download working on older systems, but its PipeWire headers are too old
+          PC=$(sh packaging/linux/pipewire-headers.sh "$RUNNER_TEMP/pipewire-headers")
+          echo "PKG_CONFIG_PATH=$PC" >> "$GITHUB_ENV"
       - run: cargo build --release
       - name: Name the file for download
         shell: bash

@@ -157,8 +157,9 @@ Good to know:
   can be watched but not controlled. Choose an Xorg session on the login screen for full control there.
 - Without a display (`DISPLAY` / `WAYLAND_DISPLAY` unset), it runs headless and prints the ID and password.
 - Build it yourself (Debian/Ubuntu):
-  `sudo apt install build-essential pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev libdbus-1-dev libgbm-dev libegl-dev libgl-dev libwayland-dev libxkbcommon-dev`
-  then `cargo build --release`, and `bash packaging/linux/build-deb.sh` for the `.deb`.
+  `sudo apt install build-essential pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev libdbus-1-dev libgbm-dev libegl-dev libgl-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0`
+  then `cargo build --release` (on Ubuntu 22.04, Mint 21 and Pop!_OS 22.04 first run
+  `export PKG_CONFIG_PATH="$(sh packaging/linux/pipewire-headers.sh target/pipewire-headers)"`), and `bash packaging/linux/build-deb.sh` for the `.deb`.
   The included GitHub Actions workflow builds the Windows, macOS and Linux downloads.
 
 ## Using the viewer
@@ -170,6 +171,18 @@ Good to know:
 | **Keys** menu: Alt+Tab, Win+D, Task Manager, Ctrl+C/V, F1–F12… | ⌨ opens the phone keyboard plus a bar with Ctrl/Alt/Shift/Win (sticky), Esc, Tab, arrows… Three-finger tap also toggles it. |
 | 📋 Clipboard: Ctrl+C / Ctrl+V work between both devices (sync can be switched off here, and *Share clipboard* in the window turns it off for everyone). You can also send, type or fetch text by hand. | Quality: *Fast* for mobile data, *Sharp* for reading small text. |
 
+### Hearing the computer's sound
+
+Turn on **Share sound** in the AccessNow window (under *Settings*, off by default, also `--share-sound`). Connected
+devices then hear what that computer plays: videos, music, calls, notifications. The microphone is never recorded.
+- 🔊 in the viewer's toolbar mutes it on that device only. If you hear nothing at first, click or tap once:
+  browsers only start sound after that.
+- It uses about 50 KB/s, and nothing while the computer is silent.
+- On Windows 10 (2004) and newer the computer itself can be muted: you still hear it, the room does not.
+- Windows needs nothing else. macOS needs version 13 or newer and the Screen Recording permission AccessNow already uses.
+  Linux needs `parec` (package `pulseaudio-utils`, or `libpulse` on Arch), which the `.deb` installs.
+- No sound is played when you open the viewer on the shared computer itself, because it would echo.
+
 *Remember on this device* stores a derived key, not your password, so next time one tap connects.
 
 ## Options
@@ -178,6 +191,7 @@ Good to know:
 accessnow [--relay URL|local] [--port 8080] [--tunnel | --no-tunnel] [--relay-key KEY]
           [--tunnel-token TOKEN --public-url https://remote.example.com] [--allow-sleep | --keep-awake]
           [--password PW | --new-password] [--name NAME] [--view-only | --allow-control]
+          [--share-sound | --no-sound]
           [--headless] [--minimized] [--show] [--install | --uninstall] [--config FILE]
 accessnow relay [--host 0.0.0.0] [--port 8080] [--agent-key KEY]
 ```
@@ -203,7 +217,8 @@ or `~/.config/accessnow/config.json` (Linux).
   Screen capture uses CoreGraphics. A ScreenCaptureKit backend would be faster on 4K/5K Retina screens.
 - Linux: the login screen can't be shared (AccessNow runs inside your user session). If the screen locks while
   you are connected, type your password through the viewer.
-- No audio or file transfer yet. Text copy and paste works (Ctrl+C / Ctrl+V).
+- No file transfer yet. Text copy and paste works (Ctrl+C / Ctrl+V).
+- Sound: one way only (that computer → you). Your microphone is not sent, and neither is that computer's.
 - Screen capture uses GDI on Windows (about 15–30 fps for 1080p, less on very large monitors).
   DXGI capture is the next performance step.
 
@@ -221,6 +236,7 @@ Releases are built by GitHub Actions when a `v*` tag is pushed.
 | `src/agent.rs` | relay connection, auth, per-viewer session, frame pacing (ack-based flow control), tunnel |
 | `src/wayland.rs` | Linux Wayland: Remote Desktop portal session, PipeWire video stream, input through the portal |
 | `src/capture.rs` | xcap capture → SIMD resize → dirty-region detection → JPEG (sharp 4:4:4 refresh when idle) |
+| `src/audio.rs` | sound sharing: records the computer's output (WASAPI / ScreenCaptureKit / PulseAudio), ADPCM packets |
 | `src/input.rs` | enigo / Win32 input thread, layout-independent key mapping, clipboard |
 | `src/gui.rs` | egui window: ID, password, status, sessions |
 | `src/power.rs` | keep awake while open, lid-close option (Windows) |

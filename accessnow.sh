@@ -210,17 +210,17 @@ linux_deps() {
     as_root apt-get update -qq && as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y \
       build-essential pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev \
       libxcb-randr0-dev libxcb-shm0-dev libdbus-1-dev libgbm-dev libegl-dev libgl-dev \
-      libwayland-dev libxkbcommon-dev
+      libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 pulseaudio-utils
   elif command -v dnf >/dev/null 2>&1; then
     as_root dnf install -y gcc gcc-c++ make pkgconf-pkg-config clang-devel pipewire-devel \
       libxcb-devel dbus-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
-      wayland-devel libxkbcommon-devel
+      wayland-devel libxkbcommon-devel libxkbcommon-x11 pulseaudio-utils
   elif command -v pacman >/dev/null 2>&1; then
-    as_root pacman -S --needed --noconfirm base-devel clang pipewire libxcb dbus mesa libxkbcommon wayland
+    as_root pacman -S --needed --noconfirm base-devel clang pipewire libxcb dbus mesa libxkbcommon libxkbcommon-x11 wayland libpulse
   elif command -v zypper >/dev/null 2>&1; then
     as_root zypper --non-interactive install gcc gcc-c++ make pkg-config clang-devel pipewire-devel \
       libxcb-devel dbus-1-devel Mesa-libgbm-devel Mesa-libEGL-devel Mesa-libGL-devel \
-      wayland-devel libxkbcommon-devel
+      wayland-devel libxkbcommon-devel libxkbcommon-x11-0 pulseaudio-utils
   else
     warn "Unknown package manager: make sure a C compiler, pkg-config, clang and the development"
     warn "packages of PipeWire, xcb, dbus, gbm, EGL, Wayland and xkbcommon are installed"
@@ -233,7 +233,15 @@ build_linux() {
   linux_deps
   need_rust
   say "Building AccessNow (the first build takes a few minutes)"
-  ( cd "$SRC" && cargo build --release ) || die "The build failed (see the messages above)"
+  (
+    cd "$SRC" || exit 1
+    # Ubuntu 22.04 and its relatives: PipeWire's headers are too old for the build
+    if [ -f packaging/linux/pipewire-headers.sh ]; then
+      PKG_CONFIG_PATH=$(sh packaging/linux/pipewire-headers.sh target/pipewire-headers) || exit 1
+      export PKG_CONFIG_PATH
+    fi
+    cargo build --release
+  ) || die "The build failed (see the messages above)"
 }
 
 install_linux() {

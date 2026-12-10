@@ -25,6 +25,9 @@ pub enum Cmd {
     ClipSet(String, oneshot::Sender<Result<(), String>>),
 }
 
+/// `Cmd::ClipGet` error when the clipboard is empty or holds something else (e.g. a picture).
+pub const CLIP_NO_TEXT: &str = "there is no text to copy";
+
 #[derive(Clone)]
 pub struct InputHandle {
     tx: mpsc::Sender<Cmd>,
@@ -136,7 +139,10 @@ fn run(rx: mpsc::Receiver<Cmd>, cursor: Arc<AtomicI64>) {
         if let Some(cmd) = cmd {
             match cmd {
                 Cmd::ClipGet(reply) => {
-                    let r = clipboard(&mut clip).and_then(|c| c.get_text().map_err(|e| e.to_string()));
+                    let r = clipboard(&mut clip).and_then(|c| c.get_text().map_err(|e| match e {
+                        arboard::Error::ContentNotAvailable | arboard::Error::ConversionFailure => CLIP_NO_TEXT.to_string(),
+                        e => e.to_string(),
+                    }));
                     let _ = reply.send(r);
                 }
                 Cmd::ClipSet(text, reply) => {

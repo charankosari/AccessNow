@@ -9,6 +9,8 @@ mod web;
 #[cfg(feature = "agent")]
 mod agent;
 #[cfg(feature = "agent")]
+mod audio;
+#[cfg(feature = "agent")]
 mod capture;
 #[cfg(feature = "agent")]
 mod gui;
@@ -75,6 +77,12 @@ struct Cli {
     /// Viewers may control mouse and keyboard (saved)
     #[arg(long)]
     allow_control: bool,
+    /// Viewers hear what this computer plays (saved)
+    #[arg(long)]
+    share_sound: bool,
+    /// Viewers see the screen without sound (saved, default)
+    #[arg(long)]
+    no_sound: bool,
     /// No window, console only (servers, services)
     #[arg(long)]
     headless: bool,
@@ -186,6 +194,8 @@ fn run_agent(cli: Cli) {
     if let Some(n) = &cli.name { cfg.name = n.clone(); }
     if cli.view_only { cfg.allow_control = false; }
     if cli.allow_control { cfg.allow_control = true; }
+    if cli.share_sound { cfg.sound = true; }
+    if cli.no_sound { cfg.sound = false; }
     if let Some(r) = &cli.relay { cfg.relay = if r == "local" { String::new() } else { r.trim_end_matches('/').to_string() }; }
     if let Some(p) = cli.port { cfg.port = p; }
     if cli.tunnel { cfg.tunnel = true; }
