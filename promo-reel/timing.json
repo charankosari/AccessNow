@@ -1,0 +1,128 @@
+[
+  {
+    "id": "countdown",
+    "narration": "Three. Two. One. Disconnected.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796901088/clipforge/audio/Voice_-_AccessNow_reel_-_countdown_grkwbn.mp3",
+    "duration": 2,
+    "sourceDuration": 3.36975,
+    "start": 0,
+    "tempo": 1.6120008680555555
+  },
+  {
+    "id": "mom",
+    "narration": "Right in the middle of fixing your mom's laptop.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796901081/clipforge/audio/Voice_-_AccessNow_reel_-_mom_sbmvfw.mp3",
+    "duration": 2,
+    "sourceDuration": 2.821187,
+    "start": 2,
+    "tempo": 1.0021158854166667
+  },
+  {
+    "id": "ended",
+    "narration": "Free plan. Time's up.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796901076/clipforge/audio/Voice_-_AccessNow_reel_-_ended_nrlrfm.mp3",
+    "duration": 2,
+    "sourceDuration": 1.906937,
+    "start": 4,
+    "tempo": 1
+  },
+  {
+    "id": "restart",
+    "narration": "Reconnect. New code. Start over.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796901083/clipforge/audio/Voice_-_AccessNow_reel_-_restart_wpgybi.mp3",
+    "duration": 2,
+    "sourceDuration": 2.586063,
+    "start": 6,
+    "tempo": 1.3124565972222222
+  },
+  {
+    "id": "again",
+    "narration": "Again. And again.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796901079/clipforge/audio/Voice_-_AccessNow_reel_-_again_ftkli4.mp3",
+    "duration": 2,
+    "sourceDuration": 1.802437,
+    "start": 8,
+    "tempo": 1
+  },
+  {
+    "id": "question",
+    "narration": "What if there was no session time limit?",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796901094/clipforge/audio/Voice_-_AccessNow_reel_-_question_ysgki3.mp3",
+    "duration": 2,
+    "sourceDuration": 1.750188,
+    "start": 10,
+    "tempo": 1
+  },
+  {
+    "id": "meet",
+    "narration": "Meet AccessNow.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796901086/clipforge/audio/Voice_-_AccessNow_reel_-_meet_awj2sh.mp3",
+    "duration": 1,
+    "sourceDuration": 1.149375,
+    "start": 12,
+    "tempo": 1.1514492753623187
+  },
+  {
+    "id": "limit",
+    "narration": "No session time limit. Keep going.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796901091/clipforge/audio/Voice_-_AccessNow_reel_-_limit_wiar3z.mp3",
+    "duration": 3,
+    "sourceDuration": 1.906937,
+    "start": 13,
+    "tempo": 1
+  },
+  {
+    "id": "browser",
+    "narration": "Access your computer from any browser. Even your phone.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796901073/clipforge/audio/Voice_-_AccessNow_reel_-_browser_yaw1wt.mp3",
+    "duration": 3,
+    "sourceDuration": 3.761625,
+    "start": 16,
+    "tempo": 1.1358804223744292
+  },
+  {
+    "id": "qr",
+    "narration": "Scan the QR. Enter your password.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796901096/clipforge/audio/Voice_-_AccessNow_reel_-_qr_aqqsv0.mp3",
+    "duration": 2,
+    "sourceDuration": 2.50775,
+    "start": 19,
+    "tempo": 1.2171875
+  },
+  {
+    "id": "free",
+    "narration": "Free. Fully open source. Self-hosted.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796901099/clipforge/audio/Voice_-_AccessNow_reel_-_free_tg7bh2.mp3",
+    "duration": 3,
+    "sourceDuration": 3.36975,
+    "start": 21,
+    "tempo": 1.1141980593607306
+  },
+  {
+    "id": "catch",
+    "narration": "So, what's the catch? What does it cost?",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796901104/clipforge/audio/Voice_-_AccessNow_reel_-_catch_cchtvd.mp3",
+    "duration": 2,
+    "sourceDuration": 2.220375,
+    "start": 24,
+    "tempo": 1.0472981770833334
+  },
+  {
+    "id": "zero",
+    "narration": "No subscription. Zero app fees.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796901102/clipforge/audio/Voice_-_AccessNow_reel_-_zero_lrttvq.mp3",
+    "duration": 2,
+    "sourceDuration": 1.906937,
+    "start": 26,
+    "tempo": 1
+  },
+  {
+    "id": "cta",
+    "narration": "AccessNow. Comment ACCESS for the link.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796901106/clipforge/audio/Voice_-_AccessNow_reel_-_cta_kpgtmj.mp3",
+    "duration": 2,
+    "sourceDuration": 2.873438,
+    "start": 28,
+    "tempo": 1.4794379340277777
+  }
+]

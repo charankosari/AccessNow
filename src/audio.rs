@@ -1,7 +1,8 @@
 //! Sound sharing: records what this computer plays (never the microphone) and sends it to a viewer.
 //!
 //! Each system has its own way to record its output, always asked for as 48 kHz stereo:
-//! - Windows: WASAPI loopback, before the volume control (so a muted computer is still heard)
+//! - Windows: WASAPI loopback of the speakers, with their volume undone (so a computer that is
+//!   turned down is still heard)
 //! - macOS 13+: ScreenCaptureKit (covered by the Screen Recording permission)
 //! - Linux: the sound server's monitor, through `parec` (PulseAudio and PipeWire)
 //!
@@ -158,7 +159,7 @@ impl Encoder {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(windows, target_os = "macos", test))]
 fn to_i16(s: f32) -> i16 {
     (s * 32767.0) as i16 // `as` clamps
 }
@@ -170,9 +171,11 @@ fn to_i16(s: f32) -> i16 {
 #[cfg(windows)]
 mod system {
     use super::*;
+    use std::collections::VecDeque;
     use std::mem::ManuallyDrop;
     use std::time::Instant;
     use windows::core::{implement, Interface, Ref};
+    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
     use windows::Win32::Media::Audio::*;
     use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0};
     use windows::Win32::System::Com::*;
@@ -216,7 +219,9 @@ mod system {
     }
 
     /// Windows 10 2004 and newer: what all programs play (except this one), recorded before the
-    /// volume control. The speakers can be muted, and it does not matter which ones are in use.
+    /// volume control, so it works on muted speakers. Only for when `speakers` can't: Windows
+    /// leaves out every channel but front left and right here, and films have their voices in
+    /// the centre one.
     unsafe fn programs() -> windows::core::Result<IAudioClient> {
         unsafe {
             let mut params = AUDIOCLIENT_ACTIVATION_PARAMS {
@@ -255,20 +260,63 @@ mod system {
         }
     }
 
+    /// Stereo floats: exact enough to make a recording from nearly silent speakers loud again.
     /// Windows converts from whatever the device uses.
     unsafe fn initialize(client: &IAudioClient) -> windows::core::Result<()> {
-        let align = (CHANNELS * 2) as u16;
+        let align = (CHANNELS * 4) as u16;
         let format = WAVEFORMATEX {
-            wFormatTag: WAVE_FORMAT_PCM as u16,
+            wFormatTag: 3, // WAVE_FORMAT_IEEE_FLOAT
             nChannels: CHANNELS as u16,
             nSamplesPerSec: RATE,
             nAvgBytesPerSec: RATE * align as u32,
             nBlockAlign: align,
-            wBitsPerSample: 16,
+            wBitsPerSample: 32,
             cbSize: 0,
         };
         let flags = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
         unsafe { client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_000_000 /* 200 ms */, 0, &format, None) }
+    }
+
+    /// Undoes the volume of the speakers, which is already in what is recorded from them
+    /// (unless the sound card applies it itself).
+    struct Volume {
+        control: Option<IAudioEndpointVolume>,
+        /// `ENDPOINT_HARDWARE_SUPPORT_*`: what the sound card does itself, after the recording
+        hardware: u32,
+        recent: VecDeque<(Instant, f32)>,
+    }
+
+    impl Volume {
+        unsafe fn new(device: &IMMDevice) -> Self {
+            unsafe {
+                let control: Option<IAudioEndpointVolume> = device.Activate(CLSCTX_ALL, None).ok();
+                let hardware = control.as_ref().and_then(|c| c.QueryHardwareSupport().ok()).unwrap_or(0);
+                Self { control, hardware, recent: VecDeque::new() }
+            }
+        }
+
+        /// Muted in a way that leaves only silence to record.
+        unsafe fn silenced(&self) -> bool {
+            let muted = self.control.as_ref().and_then(|c| unsafe { c.GetMute() }.ok()).is_some_and(|m| m.as_bool());
+            muted && self.hardware & 2 == 0
+        }
+
+        unsafe fn gain(&mut self) -> f32 {
+            let db = match &self.control {
+                Some(c) if self.hardware & 1 == 0 => unsafe { c.GetMasterVolumeLevel() }.unwrap_or(0.0),
+                _ => 0.0,
+            };
+            self.gain_at(db, Instant::now())
+        }
+
+        /// Goes by the loudest setting of the last moments: sound from before the volume was
+        /// turned down is still arriving, and would be a loud bang with the new gain.
+        fn gain_at(&mut self, db: f32, now: Instant) -> f32 {
+            self.recent.retain(|(t, _)| now.duration_since(*t) < Duration::from_millis(300));
+            self.recent.push_back((now, db));
+            let loudest = self.recent.iter().fold(f32::MIN, |m, (_, db)| m.max(*db));
+            10f32.powf(-loudest / 20.0)
+        }
     }
 
     unsafe fn loopback(stop: &AtomicBool, sink: &mut dyn FnMut(&[i16])) -> windows::core::Result<()> {
@@ -276,11 +324,16 @@ mod system {
             let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
             let id = device_id(&device)?;
-            let client = match programs() {
-                Ok(c) => c,
-                // older Windows: record the speakers (some sound cards then record silence while muted)
-                Err(e) => {
-                    info!("sound: recording the speakers instead of the programs ({})", e.message());
+            let mut volume = Volume::new(&device);
+            let silenced = volume.silenced();
+            let programs = if silenced { programs().ok() } else { None };
+            let from_speakers = programs.is_none();
+            let client = match programs {
+                Some(c) => {
+                    info!("sound: the speakers are muted, recording the programs instead");
+                    c
+                }
+                None => {
                     let c: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
                     initialize(&c)?;
                     c
@@ -290,23 +343,27 @@ mod system {
             client.Start()?;
             sink(&[]);
             let mut checked = Instant::now();
+            let mut pcm: Vec<i16> = Vec::new();
             while !stop.load(Ordering::Relaxed) {
+                let gain = if from_speakers { volume.gain() } else { 1.0 };
                 // nothing arrives while nothing is playing
                 while capture.GetNextPacketSize()? > 0 {
                     let (mut data, mut frames, mut flags) = (std::ptr::null_mut::<u8>(), 0u32, 0u32);
                     capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
                     let n = frames as usize * CHANNELS;
+                    pcm.clear();
                     if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
-                        sink(&vec![0; n]);
+                        pcm.resize(n, 0);
                     } else {
-                        sink(std::slice::from_raw_parts(data as *const i16, n));
+                        pcm.extend(std::slice::from_raw_parts(data as *const f32, n).iter().map(|s| to_i16(s * gain)));
                     }
+                    sink(&pcm);
                     capture.ReleaseBuffer(frames)?;
                 }
-                // headphones plugged in, other speakers chosen…
-                if checked.elapsed() > Duration::from_secs(2) {
+                // headphones plugged in, other speakers chosen, muted…
+                if checked.elapsed() > Duration::from_millis(500) {
                     checked = Instant::now();
-                    if device_id(&devices.GetDefaultAudioEndpoint(eRender, eConsole)?)? != id {
+                    if volume.silenced() != silenced || device_id(&devices.GetDefaultAudioEndpoint(eRender, eConsole)?)? != id {
                         break;
                     }
                 }
@@ -315,6 +372,17 @@ mod system {
             let _ = client.Stop();
             Ok(())
         }
+    }
+
+    #[test]
+    fn turning_the_volume_down_is_no_bang() {
+        let mut v = Volume { control: None, hardware: 0, recent: VecDeque::new() };
+        let t = Instant::now();
+        let near = |a: f32, b: f32| assert!((a / b - 1.0).abs() < 0.001, "{a} {b}");
+        near(v.gain_at(-20.0, t), 10.0);
+        near(v.gain_at(-40.0, t + Duration::from_millis(100)), 10.0);
+        near(v.gain_at(-40.0, t + Duration::from_millis(350)), 100.0);
+        near(v.gain_at(0.0, t + Duration::from_millis(360)), 1.0); // louder: at once
     }
 }
 

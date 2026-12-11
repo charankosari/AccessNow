@@ -1,0 +1,55 @@
+1
+00:00:00,000 --> 00:00:02,000
+Three. Two. One. Disconnected.
+
+2
+00:00:02,000 --> 00:00:04,000
+Right in the middle of fixing your mom's laptop.
+
+3
+00:00:04,000 --> 00:00:06,000
+Free plan. Time's up.
+
+4
+00:00:06,000 --> 00:00:08,000
+Reconnect. New code. Start over.
+
+5
+00:00:08,000 --> 00:00:10,000
+Again. And again.
+
+6
+00:00:10,000 --> 00:00:12,000
+What if there was no session time limit?
+
+7
+00:00:12,000 --> 00:00:13,000
+Meet AccessNow.
+
+8
+00:00:13,000 --> 00:00:16,000
+No session time limit. Keep going.
+
+9
+00:00:16,000 --> 00:00:19,000
+Access your computer from any browser. Even your phone.
+
+10
+00:00:19,000 --> 00:00:21,000
+Scan the QR. Enter your password.
+
+11
+00:00:21,000 --> 00:00:24,000
+Free. Fully open source. Self-hosted.
+
+12
+00:00:24,000 --> 00:00:26,000
+So, what's the catch? What does it cost?
+
+13
+00:00:26,000 --> 00:00:28,000
+No subscription. Zero app fees.
+
+14
+00:00:28,000 --> 00:00:30,000
+AccessNow. Comment ACCESS for the link.

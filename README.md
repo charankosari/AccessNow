@@ -178,7 +178,8 @@ devices then hear what that computer plays: videos, music, calls, notifications.
 - 🔊 in the viewer's toolbar mutes it on that device only. If you hear nothing at first, click or tap once:
   browsers only start sound after that.
 - It uses about 50 KB/s, and nothing while the computer is silent.
-- On Windows 10 (2004) and newer the computer itself can be muted: you still hear it, the room does not.
+- On Windows the computer itself can be turned down or muted: you still hear it at full level, the room does not.
+  (With a few sound cards, muting leaves out the voices of films in surround sound. Set the volume to 0 instead.)
 - Windows needs nothing else. macOS needs version 13 or newer and the Screen Recording permission AccessNow already uses.
   Linux needs `parec` (package `pulseaudio-utils`, or `libpulse` on Arch), which the `.deb` installs.
 - No sound is played when you open the viewer on the shared computer itself, because it would echo.

@@ -1,0 +1,101 @@
+[
+  {
+    "id": "hook",
+    "narration": "Have you ever tried AnyDesk?",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796902895/clipforge/audio/Voice_-_AccessNow_v2_hook_sreucu.mp3",
+    "duration": 2.8,
+    "sourceDuration": 1.854688,
+    "start": 0,
+    "tempo": 1
+  },
+  {
+    "id": "break",
+    "narration": "You're helping someone. Then the session ends.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796902883/clipforge/audio/Voice_-_AccessNow_v2_break_npebp2.mp3",
+    "duration": 3.2,
+    "sourceDuration": 3.291375,
+    "start": 2.8,
+    "tempo": 1
+  },
+  {
+    "id": "reconnect",
+    "narration": "So you reconnect.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796902885/clipforge/audio/Voice_-_AccessNow_v2_reconnect_hpbste.mp3",
+    "duration": 2,
+    "sourceDuration": 1.488938,
+    "start": 6.0,
+    "tempo": 1
+  },
+  {
+    "id": "repeat",
+    "narration": "And reconnect.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796902890/clipforge/audio/Voice_-_AccessNow_v2_repeat_g4umrj.mp3",
+    "duration": 2,
+    "sourceDuration": 1.515062,
+    "start": 8.0,
+    "tempo": 1
+  },
+  {
+    "id": "old",
+    "narration": "Yeah. That gets old.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796902888/clipforge/audio/Voice_-_AccessNow_v2_old_udpzvw.mp3",
+    "duration": 2,
+    "sourceDuration": 2.115875,
+    "start": 10.0,
+    "tempo": 1
+  },
+  {
+    "id": "intro",
+    "narration": "Try AccessNow.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796902908/clipforge/audio/Voice_-_AccessNow_v2_intro_gftkqy.mp3",
+    "duration": 2,
+    "sourceDuration": 1.332188,
+    "start": 12.0,
+    "tempo": 1
+  },
+  {
+    "id": "unlimited",
+    "narration": "No session time limit.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796902900/clipforge/audio/Voice_-_AccessNow_v2_unlimited_fsycb6.mp3",
+    "duration": 3,
+    "sourceDuration": 1.802437,
+    "start": 14.0,
+    "tempo": 1
+  },
+  {
+    "id": "browser",
+    "narration": "Your computer. In a browser. Even on your phone.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796902906/clipforge/audio/Voice_-_AccessNow_v2_browser_izdrfz.mp3",
+    "duration": 3.5,
+    "sourceDuration": 3.604875,
+    "start": 17.0,
+    "tempo": 1
+  },
+  {
+    "id": "password",
+    "narration": "Scan. Enter your password. You're in.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796902898/clipforge/audio/Voice_-_AccessNow_v2_password_swhklp.mp3",
+    "duration": 3,
+    "sourceDuration": 3.709375,
+    "start": 20.5,
+    "tempo": 1.2714988425925926
+  },
+  {
+    "id": "free",
+    "narration": "Free. Open source. Self-hosted.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796902903/clipforge/audio/Voice_-_AccessNow_v2_free_q8t3na.mp3",
+    "duration": 3,
+    "sourceDuration": 3.5265,
+    "start": 23.5,
+    "tempo": 1.0859809027777778
+  },
+  {
+    "id": "cta",
+    "narration": "Comment ACCESS. I'll send you the link.",
+    "url": "https://res.cloudinary.com/charankosari77/video/upload/v1796902893/clipforge/audio/Voice_-_AccessNow_v2_cta_ffa8b4.mp3",
+    "duration": 3.5,
+    "sourceDuration": 3.004062,
+    "start": 26.5,
+    "tempo": 1
+  }
+]
