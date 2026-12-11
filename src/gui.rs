@@ -148,6 +148,9 @@ pub struct App {
     cfg: Arc<RwLock<Config>>,
     ui: Shared,
     kill: tokio::sync::broadcast::Sender<&'static str>,
+    voice: Arc<crate::voice::Voice>,
+    /// how many viewers had their microphone on at the last look
+    talking: usize,
     new_pw: String,
     /// (message, is_error, when) shown under the header for a few seconds
     msg: Option<(String, bool, Instant)>,
@@ -176,7 +179,7 @@ const WINDOW_ICON: &[u8] = include_bytes!("../assets/window-icon-64.rgba");
 const HEADER_LOGO: &[u8] = include_bytes!("../assets/header-logo.rgba");
 const HEADER_LOGO_SIZE: [usize; 2] = [349, 64];
 
-pub fn run(cfg: Arc<RwLock<Config>>, ui: Shared, kill: tokio::sync::broadcast::Sender<&'static str>, minimized: bool) -> Result<(), String> {
+pub fn run(cfg: Arc<RwLock<Config>>, ui: Shared, kill: tokio::sync::broadcast::Sender<&'static str>, voice: Arc<crate::voice::Voice>, minimized: bool) -> Result<(), String> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("AccessNow")
@@ -202,6 +205,8 @@ pub fn run(cfg: Arc<RwLock<Config>>, ui: Shared, kill: tokio::sync::broadcast::S
                 cfg,
                 ui,
                 kill,
+                voice,
+                talking: 0,
                 new_pw: String::new(),
                 msg: None,
                 minimize: minimized,
@@ -546,6 +551,44 @@ impl App {
         });
     }
 
+    /// Talk with the viewers. Their microphone is heard here; this one is only turned on here.
+    fn voice_card(&mut self, ui: &mut egui::Ui, state: &crate::agent::UiState) {
+        let mic = self.voice.mic_on();
+        let talking = state.talking.len();
+        if talking > std::mem::replace(&mut self.talking, talking) {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
+        }
+        if !crate::voice::SUPPORTED || state.sessions.is_empty() {
+            return;
+        }
+        card(ui, "Voice call", |ui| {
+            let (txt, col) = match (&state.mic_error, mic) {
+                (Some(e), true) => (format!("Your microphone does not work · {e}"), RED),
+                (_, true) => ("Your microphone is ON · everyone connected hears this room".to_string(), RED),
+                (_, false) if talking > 0 => ("They are talking to you · press Talk to answer".to_string(), GREEN),
+                (_, false) => ("Your microphone is off".to_string(), MUTED),
+            };
+            ui.add(egui::Label::new(RichText::new(txt).color(col).strong()).wrap());
+            if mic && talking > 0 {
+                ui.label(RichText::new("Their microphone is on too: you can talk with each other.").size(12.5).color(MUTED));
+            }
+            ui.add_space(4.0);
+            if mic {
+                if primary_button(ui, "  Stop talking  ", Color32::from_rgb(185, 28, 28)).clicked() {
+                    self.voice.set_mic(false);
+                }
+            } else if primary_button(ui, "  Talk  ", ACCENT).clicked() {
+                // a viewer with remote control must not be able to listen in by clicking here
+                if crate::input::pressed_remotely() {
+                    self.flash("The microphone can only be turned on at this computer, not remotely", true);
+                } else {
+                    self.voice.set_mic(true);
+                }
+            }
+        });
+        ui.add_space(12.0);
+    }
+
     fn sessions_card(&mut self, ui: &mut egui::Ui, state: &crate::agent::UiState) {
         card(ui, "Connected now", |ui| {
             if state.sessions.is_empty() {
@@ -609,6 +652,21 @@ impl App {
             }
             ui.separator();
 
+            if crate::voice::SUPPORTED {
+                let mut voice = self.cfg.read().unwrap().voice;
+                let (desc, col) = if voice {
+                    ("On · viewers can talk through these speakers. Your microphone stays off until you press Talk", GREEN)
+                } else {
+                    ("Off · viewers can't talk through these speakers", MUTED)
+                };
+                if setting_row(ui, "Voice call", desc, col, &mut voice) {
+                    let mut c = self.cfg.write().unwrap();
+                    c.voice = voice;
+                    c.save();
+                }
+                ui.separator();
+            }
+
             let mut auto = self.autostart;
             if setting_row(ui, START_LABEL, "Open AccessNow automatically (minimized) when you log in", MUTED, &mut auto) {
                 match crate::install::set_autostart(auto) {
@@ -662,6 +720,7 @@ impl eframe::App for App {
                         ui.add(egui::Image::new((self.logo.id(), egui::vec2(w, h))));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let (txt, col) = match state.status.as_str() {
+                                _ if self.voice.mic_on() => ("Microphone on", RED),
                                 "online" if !state.sessions.is_empty() => ("In use", AMBER),
                                 "online" => ("Ready", GREEN),
                                 "offline" => ("Offline · retrying", AMBER),
@@ -689,6 +748,7 @@ impl eframe::App for App {
                     if !setup_done {
                         self.welcome_card(ui);
                     }
+                    self.voice_card(ui, &state);
                     self.access_card(ui, &id, &password);
                     ui.add_space(12.0);
                     self.connect_card(ui, &state, &id);

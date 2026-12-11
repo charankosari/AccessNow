@@ -175,6 +175,7 @@ function connect(id, pw, saved) {
       fail('Could not reach the device. Check the ID and that the remote app is running.');
     }
     S.connected = false;
+    stopMic(false);
   };
   ws.onerror = () => {};
 }
@@ -234,6 +235,15 @@ function onMessage(m) {
       S.sound = !!m.on; updateSoundUi();
       toast(S.sound ? 'That computer now shares its sound' : 'That computer stopped sharing its sound', 2500);
       break;
+    case 'voice': // the person there turned their microphone on or off
+      VO.they = !!m.on; updateVoiceUi();
+      if (VO.they) startSound();
+      toast(VO.they ? 'The person at that computer turned on their microphone: you can hear them' : 'Their microphone is off again', 3500);
+      break;
+    case 'mic': // refused, or voice calls were switched off there
+      if (!m.on) stopMic(false);
+      if (m.message) toast(m.message, 4000);
+      break;
     case 'control':
       S.control = !!m.on; updateControlUi();
       toast(S.control ? 'Remote control is ON – you can click and type' : 'Remote control was turned OFF – view only', 3500);
@@ -280,6 +290,7 @@ function onConnected(m) {
   send({ t: 'clip_sync', on: clipSyncOn() });
   S.sound = m.sound;
   startSound(); setSoundWanted();
+  VO.offered = !!m.voice; VO.they = false; updateVoiceUi();
   S.zoom = 1; S.panX = S.panY = 0;
   hideOverlay();
   if (!localStorage.getItem('an_help_seen')) { $('helpDlg').hidden = false; localStorage.setItem('an_help_seen', '1'); }
@@ -303,6 +314,7 @@ function leaveSession(closeWs = true) {
   S.wantClose = true;
   if (closeWs && S.ws) { send({ t: 'release' }); S.ws.close(); }
   S.connected = false;
+  stopMic(false); VO.they = false;
   if (SND.gain) SND.gain.gain.value = 0;
   $('session').hidden = true; $('home').hidden = false;
   $('keybar').hidden = true; $('keysMenu').hidden = true; $('clipDlg').hidden = true; $('helpDlg').hidden = true; $('viewOnly').hidden = true;
@@ -339,6 +351,7 @@ function decode(bytes) {
 function onFrame(buf) {
   const dv = new DataView(buf);
   if (dv.getUint8(0) === 2) return onSound(dv);
+  if (dv.getUint8(0) === 3) return onVoice(dv);
   if (dv.getUint8(0) !== 1) return;
   const w = dv.getUint16(1), h = dv.getUint16(3), seq = dv.getUint32(5), n = dv.getUint16(9);
   S.stats.bytes += buf.byteLength;
@@ -361,6 +374,7 @@ function onFrame(buf) {
 // ====================================================================
 const soundOn = () => localStorage.getItem('an_sound') !== '0';
 const SND = { ctx: null, gain: null, next: 0, skipping: false };
+const VO = { offered: false, they: false, mic: null, starting: false, next: 0, skipping: false };
 const SND_DELAY = 0.12, SND_MAX = 0.35; // seconds buffered: to start with / before catching up
 
 // IMA ADPCM, mirrors src/audio.rs
@@ -386,19 +400,27 @@ function onSound(dv) {
   const ctx = SND.ctx;
   if (!ctx || !soundOn() || dv.getUint8(1) !== 2) return;
   if (ctx.state !== 'running') return soundBlocked();
-  const frames = dv.getUint16(2), now = ctx.currentTime;
+  const frames = dv.getUint16(2);
+  playNext(SND, SND.gain, 2, frames, dv.getUint32(4), buf => {
+    decodeSound(dv, frames, 0, buf.getChannelData(0));
+    decodeSound(dv, frames, 1, buf.getChannelData(1));
+  });
+}
+
+// Plays a packet right after the one before it. `track` remembers where that ends.
+function playNext(track, to, channels, frames, rate, fill) {
+  const ctx = SND.ctx, now = ctx.currentTime;
   // ran dry (or the first sound after silence): buffer a little, so small delays are not heard
-  if (SND.next < now + 0.005) SND.next = now + SND_DELAY;
+  if (track.next < now + 0.005) track.next = now + SND_DELAY;
   // a slow moment delivered a lot at once: skip some, so the sound stays with the picture
-  if (SND.next - now > SND_MAX) SND.skipping = true;
-  if (SND.skipping && SND.next - now > SND_DELAY) return;
-  SND.skipping = false;
-  const buf = ctx.createBuffer(2, frames, dv.getUint32(4));
-  decodeSound(dv, frames, 0, buf.getChannelData(0));
-  decodeSound(dv, frames, 1, buf.getChannelData(1));
+  if (track.next - now > SND_MAX) track.skipping = true;
+  if (track.skipping && track.next - now > SND_DELAY) return;
+  track.skipping = false;
+  const buf = ctx.createBuffer(channels, frames, rate);
+  fill(buf);
   const src = ctx.createBufferSource();
-  src.buffer = buf; src.connect(SND.gain); src.start(SND.next);
-  SND.next += buf.duration;
+  src.buffer = buf; src.connect(to); src.start(track.next);
+  track.next += buf.duration;
 }
 
 // Browsers only start sound during a click, tap or key press.
@@ -409,13 +431,14 @@ function soundBlocked() {
   toast(isTouch ? 'Tap the screen to hear the sound' : 'Click or press a key to hear the sound', 4000);
 }
 function startSound() {
-  if (!soundOn()) return;
+  if (!soundOn() && !VO.they) return;
   if (!SND.ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     // the rate the sound arrives in, so the pieces join without clicks
     try { SND.ctx = new AC({ sampleRate: 48000 }); } catch { SND.ctx = new AC(); }
     SND.gain = SND.ctx.createGain(); SND.gain.connect(SND.ctx.destination);
+    SND.gain.gain.value = soundOn() ? 1 : 0;
   }
   if (SND.ctx.state !== 'running') SND.ctx.resume().catch(() => {});
 }
@@ -440,6 +463,135 @@ $('btnSound').onclick = () => {
   localStorage.setItem('an_sound', soundOn() ? '0' : '1');
   startSound(); setSoundWanted();
   toast(soundOn() ? 'Sound on' : 'Sound muted on this device', 1500);
+};
+
+// ====================================================================
+// Voice call: this microphone -> that computer's speakers, and back once the person there
+// presses Talk. Same packets both ways, see src/voice.rs.
+// ====================================================================
+const VOICE_RATE = 16000, VOICE_PACKET = 320; // 20 ms
+const VOICE_QUIET = 0.002, VOICE_HANG = 25;   // a pause / packets still sent after the last word
+
+function onVoice(dv) {
+  S.stats.bytes += dv.byteLength;
+  const ctx = SND.ctx;
+  if (!VO.they || dv.getUint8(1) !== 1) return;
+  if (!ctx || ctx.state !== 'running') return soundBlocked();
+  const frames = dv.getUint16(2), bytes = new Uint8Array(dv.buffer, 12);
+  const st = { value: dv.getInt16(8), index: dv.getUint8(10) };
+  playNext(VO, ctx.destination, 1, frames, dv.getUint32(4), buf => {
+    const out = buf.getChannelData(0);
+    for (let i = 0; i < frames; i++) out[i] = adpcmStep(st, bytes[i >> 1] >> (i & 1) * 4 & 15) / 32768;
+  });
+}
+function adpcmStep(st, code) {
+  const size = (2 * (code & 7) + 1) * ADPCM_STEPS[st.index] >> 3;
+  st.value = Math.max(-32768, Math.min(32767, code & 8 ? st.value - size : st.value + size));
+  st.index = Math.max(0, Math.min(88, st.index + ADPCM_INDEX[code & 7]));
+  return st.value;
+}
+function voicePacket(st, samples) {
+  const b = new Uint8Array(12 + VOICE_PACKET / 2), dv = new DataView(b.buffer);
+  b[0] = 3; b[1] = 1; dv.setUint16(2, VOICE_PACKET); dv.setUint32(4, VOICE_RATE);
+  dv.setInt16(8, st.value); b[10] = st.index;
+  for (let i = 0; i < VOICE_PACKET; i++) {
+    const diff = Math.max(-32768, Math.min(32767, Math.round(samples[i] * 32767))) - st.value;
+    const code = Math.min(7, Math.floor(Math.abs(diff) * 4 / ADPCM_STEPS[st.index])) | (diff < 0 ? 8 : 0);
+    adpcmStep(st, code);
+    b[12 + (i >> 1)] |= code << (i & 1) * 4;
+  }
+  return b;
+}
+
+// Runs in the browser's audio thread, so it also keeps going while the tab is in the background.
+const MIC_WORKLET = `registerProcessor('an-mic', class extends AudioWorkletProcessor {
+  constructor() { super(); this.buf = new Float32Array(512); this.n = 0; }
+  process(inputs) {
+    const x = inputs[0][0];
+    if (x) for (let i = 0; i < x.length; i++) {
+      this.buf[this.n++] = x[i];
+      if (this.n === this.buf.length) { this.port.postMessage(this.buf); this.n = 0; }
+    }
+    return true;
+  }
+});`;
+
+async function startMic() {
+  if (VO.mic || VO.starting) return;
+  if (!window.isSecureContext || !navigator.mediaDevices || !window.AudioWorkletNode) {
+    return toast('To talk, open AccessNow with its https:// internet address: browsers block the microphone on http:// addresses', 6000);
+  }
+  const ws = S.ws, mic = { stream: null, ctx: null };
+  VO.starting = true;
+  try {
+    mic.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+    });
+    mic.ctx = new (window.AudioContext || window.webkitAudioContext)(); // at the microphone's own rate
+    const url = URL.createObjectURL(new Blob([MIC_WORKLET], { type: 'text/javascript' }));
+    try { await mic.ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+    if (mic.ctx.state !== 'running') await mic.ctx.resume();
+    if (S.ws !== ws || !S.connected) throw null; // left while the browser was asking
+  } catch (e) {
+    closeMic(mic); VO.starting = false;
+    if (!e) return;
+    return toast(e.name === 'NotAllowedError' ? 'The microphone is blocked. Allow it for this page in the browser, then press 🎤 again'
+      : e.name === 'NotFoundError' ? 'This device has no microphone' : 'Microphone: ' + (e.message || e.name), 6000);
+  }
+  // down to 16 kHz: remove what does not fit in there first, or it comes back as noise
+  let node = mic.ctx.createMediaStreamSource(mic.stream);
+  for (const q of [0.54, 1.31]) {
+    const low = mic.ctx.createBiquadFilter();
+    low.type = 'lowpass'; low.frequency.value = 7000; low.Q.value = 20 * Math.log10(q);
+    node.connect(low); node = low;
+  }
+  const tap = new AudioWorkletNode(mic.ctx, 'an-mic', { channelCount: 1, channelCountMode: 'explicit' });
+  node.connect(tap); tap.connect(mic.ctx.destination); // it outputs silence; unconnected it might not run
+  const step = mic.ctx.sampleRate / VOICE_RATE, st = { value: 0, index: 0 };
+  const packet = new Float32Array(VOICE_PACKET);
+  let n = 0, at = 0, last = 0, quiet = 0;
+  tap.port.onmessage = ev => {
+    const x = ev.data;
+    for (; at < x.length - 1; at += step) { // at -1..0: between the last sample before and the first one here
+      const i = Math.floor(at), a = i < 0 ? last : x[i];
+      packet[n++] = a + (x[i + 1] - a) * (at - i);
+      if (n < VOICE_PACKET) continue;
+      n = 0;
+      let power = 0;
+      for (const s of packet) power += s * s;
+      quiet = Math.sqrt(power / VOICE_PACKET) < VOICE_QUIET ? quiet + 1 : 0;
+      // a pause, or the connection is too slow: leave it out instead of getting later and later
+      if (VO.mic === mic && quiet <= VOICE_HANG && ws.readyState === 1 && ws.bufferedAmount < 16000) ws.send(voicePacket(st, packet));
+    }
+    at -= x.length; last = x[x.length - 1];
+  };
+  mic.stream.getAudioTracks()[0].onended = () => { if (VO.mic === mic) { stopMic(); toast('The microphone was turned off', 2500); } };
+  VO.mic = mic; VO.starting = false;
+  send({ t: 'mic', on: true });
+  updateVoiceUi();
+  toast(VO.they ? 'Your microphone is on' : 'Your microphone is on: they hear you. To answer, they press Talk in their AccessNow window', 4000);
+}
+function closeMic(mic) {
+  if (mic.stream) mic.stream.getTracks().forEach(t => t.stop());
+  if (mic.ctx) mic.ctx.close().catch(() => {});
+}
+function stopMic(tell = true) {
+  const mic = VO.mic;
+  VO.mic = null;
+  if (mic) { closeMic(mic); if (tell) send({ t: 'mic', on: false }); }
+  updateVoiceUi();
+}
+function updateVoiceUi() {
+  const b = $('btnMic');
+  b.hidden = !VO.offered; // an older AccessNow on that computer, or not Windows
+  b.classList.toggle('live', !!VO.mic);
+  b.textContent = VO.mic ? '🎤 On' : '🎤';
+  b.title = VO.mic ? 'Turn your microphone off' : 'Talk to the person at that computer';
+  $('theyTalk').hidden = !VO.they;
+}
+$('btnMic').onclick = () => {
+  if (!VO.mic) return startMic();
+  stopMic(); toast('Your microphone is off', 1500);
 };
 
 // ====================================================================

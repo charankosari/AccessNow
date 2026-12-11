@@ -66,6 +66,20 @@ impl InputHandle {
     }
 }
 
+/// When a viewer last clicked or typed here (`clock_ms`, 0 = never).
+static REMOTE_PRESS: AtomicI64 = AtomicI64::new(0);
+
+fn clock_ms() -> i64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as i64 + 1
+}
+
+/// The click or key press that is being handled now may have come from a viewer.
+pub fn pressed_remotely() -> bool {
+    let at = REMOTE_PRESS.load(Ordering::SeqCst);
+    at != 0 && clock_ms() - at < 2000
+}
+
 pub fn spawn() -> InputHandle {
     let (tx, rx) = mpsc::channel::<Cmd>();
     let cursor = Arc::new(AtomicI64::new(i64::MIN));
@@ -137,6 +151,9 @@ fn run(rx: mpsc::Receiver<Cmd>, cursor: Arc<AtomicI64>) {
             }
         }
         if let Some(cmd) = cmd {
+            if matches!(cmd, Cmd::Button(..) | Cmd::Key(..) | Cmd::Text(_)) {
+                REMOTE_PRESS.store(clock_ms(), Ordering::SeqCst);
+            }
             match cmd {
                 Cmd::ClipGet(reply) => {
                     let r = clipboard(&mut clip).and_then(|c| c.get_text().map_err(|e| match e {

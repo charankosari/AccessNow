@@ -20,6 +20,8 @@ mod input;
 mod install;
 #[cfg(feature = "agent")]
 mod power;
+#[cfg(feature = "agent")]
+mod voice;
 #[cfg(all(feature = "agent", target_os = "macos"))]
 mod macos;
 #[cfg(all(feature = "agent", target_os = "linux"))]
@@ -295,7 +297,7 @@ fn run_agent(cli: Cli) {
     power::spawn_keep_awake(cfg.clone(), ui.clone());
 
     if !cli.headless && has_display() {
-        if let Err(e) = gui::run(cfg, ui, ctx.kill.clone(), cli.minimized) {
+        if let Err(e) = gui::run(cfg, ui, ctx.kill.clone(), ctx.voice.clone(), cli.minimized) {
             error!("window failed ({e}); continuing in console mode");
             rt.block_on(async {
                 let _ = tokio::signal::ctrl_c().await;

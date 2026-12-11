@@ -14,8 +14,10 @@ use tracing::{info, warn};
 use crate::capture::{list_monitors, Capturer, Geom};
 use crate::config::{Config, VERSION};
 use crate::input::{Cmd, InputHandle};
+use crate::voice::{Player, Voice};
 
 const MAX_INFLIGHT: usize = 3;
+const NO_VOICE: &str = "Voice calls are turned off on that computer";
 
 #[derive(Default, Clone)]
 pub struct UiState {
@@ -29,6 +31,10 @@ pub struct UiState {
     pub sessions: Vec<(u64, String, Instant)>,
     /// why the sound can't be recorded, if it can't
     pub sound_error: Option<String>,
+    /// why this computer's microphone does not work, if it is on but doesn't
+    pub mic_error: Option<String>,
+    /// sessions whose microphone is on: they are heard here
+    pub talking: Vec<u64>,
 }
 
 pub type Shared = Arc<Mutex<UiState>>;
@@ -46,6 +52,7 @@ pub struct Ctx {
     pub ui: Shared,
     /// Disconnects every viewer; the text is shown to them.
     pub kill: broadcast::Sender<&'static str>,
+    pub voice: Arc<Voice>,
     relay: String,
     relay_key: String,
     guard: Mutex<AuthGuard>,
@@ -83,8 +90,9 @@ impl Ctx {
     pub fn new(cfg: Arc<RwLock<Config>>, input: InputHandle, ui: Shared, relay: String, relay_key: String) -> Arc<Ctx> {
         let (kill, _) = broadcast::channel(4);
         ui.lock().unwrap().relay_url = relay.clone();
+        let voice = Voice::new(ui.clone());
         Arc::new(Ctx {
-            cfg, input, ui, kill, relay, relay_key,
+            cfg, input, ui, kill, voice, relay, relay_key,
             guard: Mutex::new(AuthGuard { failures: 0, locked_until: None, key: [0; 32] }),
             next_session: Mutex::new(0),
         })
@@ -286,8 +294,9 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
     let ok = json!({"type":"ok","monitors":monitors,"monitor":primary,"control":ctx.allow_control(),
                     "name":ctx.cfg.read().unwrap().name,"os":os_label(),
                     "cursorInFrame":crate::capture::cursor_in_frame(),
-                    "sound":ctx.cfg.read().unwrap().sound});
+                    "sound":ctx.cfg.read().unwrap().sound,"voice":crate::voice::SUPPORTED});
     out_tx.send(text(ok)).await.ok();
+    ctx.voice.join(my_id, out_tx.clone());
 
     let streamer = {
         let (cap, out_tx, inflight, acked, wake, geom, input, cfg) =
@@ -429,19 +438,28 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
 
     // ---- sound: recorded while it is shared here and the viewer wants to hear it
     let sound_wanted = Arc::new(AtomicBool::new(false));
+    // A viewer on this same computer would be recorded again and again: a loud echo.
+    let here = ip.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
+        || ctx.ui.lock().unwrap().lan.iter().any(|u| u.contains(&format!("//{ip}:")));
     let sound_watch = {
+        let voice = ctx.voice.clone();
         let (wanted, ui, cfg, out_tx) = (sound_wanted.clone(), ctx.ui.clone(), ctx.cfg.clone(), out_tx.clone());
-        // A viewer on this same computer would be recorded again and again: a loud echo.
-        let here = ip.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
-            || ui.lock().unwrap().lan.iter().any(|u| u.contains(&format!("//{ip}:")));
         tokio::spawn(async move {
             let mut last_on = None;
+            let mut last_mic = false;
             let mut told = false;
             let mut recording: Option<crate::audio::Capture> = None;
             loop {
                 let on = cfg.read().unwrap().sound;
                 if last_on.replace(on).is_some_and(|last| last != on)
                     && out_tx.send(text(json!({"type":"sound","on":on}))).await.is_err()
+                {
+                    break;
+                }
+                // the person at this computer turned their microphone on or off
+                let mic = voice.mic_on();
+                if mic != std::mem::replace(&mut last_mic, mic)
+                    && out_tx.send(text(json!({"type":"voice","on":mic}))).await.is_err()
                 {
                     break;
                 }
@@ -465,6 +483,7 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
     // ---- input / commands from the viewer
     let mut kill = ctx.kill.subscribe();
     let input = ctx.input.clone();
+    let mut player: Option<Player> = None; // while the viewer's microphone is on
     loop {
         let msg = tokio::select! {
             m = stream.next() => m,
@@ -477,6 +496,17 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
         };
         let v: Value = match msg {
             Some(Ok(Message::Text(t))) => match serde_json::from_str(t.as_str()) { Ok(v) => v, Err(_) => continue },
+            Some(Ok(Message::Binary(b))) => {
+                if player.is_some() && !ctx.cfg.read().unwrap().voice {
+                    player = None;
+                    ctx.ui.lock().unwrap().talking.retain(|s| *s != my_id);
+                    out_tx.send(text(json!({"type":"mic","on":false,"message":NO_VOICE}))).await.ok();
+                }
+                if let (Some(p), Some(pcm)) = (&player, crate::voice::decode(&b)) {
+                    p.push(pcm);
+                }
+                continue;
+            }
             Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
             _ => continue,
         };
@@ -541,6 +571,37 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
             "full" => { let _ = cap.send(CapReq::Full); wake.notify_one(); }
             "clip_sync" => clip_sync.store(v["on"].as_bool().unwrap_or(false), Ordering::Relaxed),
             "sound" => sound_wanted.store(v["on"].as_bool().unwrap_or(false), Ordering::Relaxed),
+            "mic" => {
+                let mut on = v["on"].as_bool().unwrap_or(false);
+                let refused = if here {
+                    Some("No voice here: this is the same computer, it would echo")
+                } else if !crate::voice::SUPPORTED || !ctx.cfg.read().unwrap().voice {
+                    Some(NO_VOICE)
+                } else {
+                    None
+                };
+                if let (true, Some(m)) = (on, refused) {
+                    on = false;
+                    out_tx.send(text(json!({"type":"mic","on":false,"message":m}))).await.ok();
+                }
+                if on != player.is_some() {
+                    player = on.then(Player::start);
+                    {
+                        let mut u = ctx.ui.lock().unwrap();
+                        u.talking.retain(|s| *s != my_id);
+                        if on {
+                            u.talking.push(my_id);
+                        }
+                    }
+                    info!("voice: {ip} turned their microphone {}", if on { "on" } else { "off" });
+                    if on {
+                        if let Ok(Some(why)) = tokio::task::spawn_blocking(crate::voice::speakers_silent).await {
+                            let m = format!("They may not hear you: the speakers there are {why}");
+                            out_tx.send(text(json!({"type":"info","message":m}))).await.ok();
+                        }
+                    }
+                }
+            }
             "clip_get" | "clip_set" if !ctx.share_clipboard() => {
                 let m = "Clipboard sharing is turned off on that computer";
                 out_tx.send(text(json!({"type":"info","message":m}))).await.ok();
@@ -582,10 +643,16 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
     clip_watch.abort();
     sound_watch.abort();
     input.send(Cmd::ReleaseAll);
+    drop(player);
+    ctx.voice.leave(my_id);
     drop(cap);
     drop(out_tx);
     let _ = writer.await;
-    ctx.ui.lock().unwrap().sessions.retain(|s| s.0 != my_id);
+    {
+        let mut u = ctx.ui.lock().unwrap();
+        u.sessions.retain(|s| s.0 != my_id);
+        u.talking.retain(|s| *s != my_id);
+    }
     info!("viewer {ip} disconnected");
     Ok(())
 }

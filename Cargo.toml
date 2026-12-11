@@ -48,8 +48,8 @@ xcap = { version = "0.9.11", optional = true }
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.101.0", features = ["Win32_UI_HiDpi", "Win32_System_Console", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Power", "Win32_System_DataExchange"] }
-# Sound sharing (WASAPI). Same version as xcap uses.
-windows = { version = "0.62.2", optional = true, features = ["Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
+# Sound sharing and voice calls (WASAPI). Same version as xcap uses.
+windows = { version = "0.62.2", optional = true, features = ["Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_DxMediaObjects", "Win32_Media_MediaFoundation", "Win32_UI_Shell_PropertiesSystem", "Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
 windows-core = { version = "0.62.2", optional = true }
 
 # Sound sharing (ScreenCaptureKit). Same versions as xcap uses.

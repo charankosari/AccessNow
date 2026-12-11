@@ -27,6 +27,10 @@ pub struct Config {
     /// Viewers hear what this computer plays (never the microphone).
     #[serde(default)]
     pub sound: bool,
+    /// Viewers may speak through this computer's speakers. Its own microphone is never a setting:
+    /// it is turned on in the window, each time.
+    #[serde(default = "yes")]
+    pub voice: bool,
     /// Publish on a free Cloudflare address (quick tunnel, or a named tunnel when a token is set).
     #[serde(default)]
     pub tunnel: bool,
@@ -130,6 +134,7 @@ impl Config {
                 allow_control: true,
                 clipboard: true,
                 sound: false,
+                voice: true,
                 tunnel: false,
                 tunnel_token: String::new(),
                 public_url: String::new(),

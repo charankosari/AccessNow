@@ -93,13 +93,13 @@ const INDEX: [i32; 8] = [-1, -1, -1, -1, 2, 4, 6, 8];
 
 /// State of one channel. Mirrored in web/app.js (`decodeSound`).
 #[derive(Default, Clone, Copy)]
-struct Adpcm {
-    value: i32,
-    index: i32,
+pub(crate) struct Adpcm {
+    pub value: i32,
+    pub index: i32,
 }
 
 impl Adpcm {
-    fn encode(&mut self, sample: i16) -> u8 {
+    pub fn encode(&mut self, sample: i16) -> u8 {
         let step = STEPS[self.index as usize];
         let diff = sample as i32 - self.value;
         let code = ((diff.abs() * 4 / step).min(7) as u8) | if diff < 0 { 8 } else { 0 };
@@ -107,7 +107,7 @@ impl Adpcm {
         code
     }
 
-    fn decode(&mut self, code: u8) -> i16 {
+    pub fn decode(&mut self, code: u8) -> i16 {
         let step = STEPS[self.index as usize];
         let size = (2 * (code & 7) as i32 + 1) * step / 8;
         self.value = (self.value + if code & 8 != 0 { -size } else { size }).clamp(-32768, 32767);
@@ -219,7 +219,7 @@ mod system {
     }
 
     /// Windows 10 2004 and newer: what all programs play (except this one), recorded before the
-    /// volume control, so it works on muted speakers. Only for when `speakers` can't: Windows
+    /// volume control, so it works on muted speakers. Only for when those can't be used: Windows
     /// leaves out every channel but front left and right here, and films have their voices in
     /// the centre one.
     unsafe fn programs() -> windows::core::Result<IAudioClient> {
@@ -326,11 +326,14 @@ mod system {
             let id = device_id(&device)?;
             let mut volume = Volume::new(&device);
             let silenced = volume.silenced();
-            let programs = if silenced { programs().ok() } else { None };
+            // a viewer's voice playing here must not go back to them: `programs` leaves it out
+            let voice = crate::voice::playing();
+            let programs = if silenced || voice { programs().ok() } else { None };
             let from_speakers = programs.is_none();
+            let hush = from_speakers && voice; // Windows is too old for `programs`
             let client = match programs {
                 Some(c) => {
-                    info!("sound: the speakers are muted, recording the programs instead");
+                    info!("sound: recording the programs instead of the speakers");
                     c
                 }
                 None => {
@@ -344,7 +347,7 @@ mod system {
             sink(&[]);
             let mut checked = Instant::now();
             let mut pcm: Vec<i16> = Vec::new();
-            while !stop.load(Ordering::Relaxed) {
+            while !stop.load(Ordering::Relaxed) && crate::voice::playing() == voice {
                 let gain = if from_speakers { volume.gain() } else { 1.0 };
                 // nothing arrives while nothing is playing
                 while capture.GetNextPacketSize()? > 0 {
@@ -352,7 +355,7 @@ mod system {
                     capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
                     let n = frames as usize * CHANNELS;
                     pcm.clear();
-                    if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
+                    if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() || hush {
                         pcm.resize(n, 0);
                     } else {
                         pcm.extend(std::slice::from_raw_parts(data as *const f32, n).iter().map(|s| to_i16(s * gain)));
