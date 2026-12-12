@@ -295,7 +295,7 @@ html.cc input, html.cc textarea { cursor: text !important; }
 /* snap */
 .k-snap { border: 1px solid var(--paper); border-radius: 17px; }
 /* trail */
-.k-trail { border-radius: 50%; background: var(--paper); }
+.k-canvas { position: absolute; left: 0; top: 0; transform: none !important; }
 /* switcher, shown only when previewing locally or with ?lab */
 .lab { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 150; display: flex; align-items: center; gap: 4px; padding: 5px;
   background: #0e0e0ee8; border: 1px solid var(--g3); border-radius: 999px; backdrop-filter: blur(8px); font: 12px var(--mono); box-shadow: 0 20px 50px -10px #000; }
@@ -742,13 +742,54 @@ html.cc input, html.cc textarea { cursor: text !important; }
           at(this.d, s.mx, s.my); this.d.classList.toggle('off', !!s.link);
         } },
       trail: { name: 'Trail', blend: true,
-        init() { this.p = Array.from({ length: 14 }, (_, i) => {
-            const d = el('k-trail'), z = 10 - i * .55;
-            Object.assign(d.style, { width: z + 'px', height: z + 'px', margin: `${-z / 2}px 0 0 ${-z / 2}px`, opacity: (1 - i / 14).toFixed(2) });
-            return { d, x: st.mx, y: st.my }; }); },
-        frame(s) { let px = s.mx, py = s.my;
-          this.p.forEach((q, i) => { q.x += (px - q.x) * (i ? .45 : 1); q.y += (py - q.y) * (i ? .45 : 1);
-            at(q.d, q.x, q.y, `scale(${s.link ? 1.9 : s.down ? .7 : 1})`); px = q.x; py = q.y; }); } },
+        init() {
+          const c = this.c = document.createElement('canvas'); c.className = 'k-canvas'; layer.appendChild(c);
+          this.g = c.getContext('2d');
+          this.fit = () => { const d = devicePixelRatio || 1; c.width = innerWidth * d; c.height = innerHeight * d;
+            c.style.width = innerWidth + 'px'; c.style.height = innerHeight + 'px'; this.g.setTransform(d, 0, 0, d, 0, 0); };
+          this.fit(); addEventListener('resize', this.fit);
+          this.N = 24; this.hist = [];
+          this.head = 5; this.speed = 0; this.lx = st.mx; this.ly = st.my;
+          this.rip = []; this.wasDown = false;
+        },
+        frame(s) {
+          const g = this.g, H = this.hist;
+          const v = Math.hypot(s.mx - this.lx, s.my - this.ly); this.lx = s.mx; this.ly = s.my;
+          this.speed += (Math.min(v, 60) - this.speed) * .15;
+          // the tail is the real path of the last few frames, so it stays attached and gathers in when you stop
+          if (!H.length || v > 300) H.length = 0;
+          H.unshift({ x: s.mx, y: s.my });
+          const n = s.link ? 10 : this.N;
+          if (H.length > n) H.length = n;
+          g.clearRect(0, 0, innerWidth, innerHeight);
+          g.lineCap = 'round'; g.lineJoin = 'round';
+          const base = 3 + this.speed * .1;
+          for (let i = 0; i < H.length - 1; i++) {
+            const t = 1 - i / (n - 1);
+            const p0 = H[Math.max(0, i - 1)], p1 = H[i], p2 = H[i + 1];
+            const ax = i ? (p0.x + p1.x) / 2 : p1.x, ay = i ? (p0.y + p1.y) / 2 : p1.y;
+            const bx = (p1.x + p2.x) / 2, by = (p1.y + p2.y) / 2;
+            if (Math.abs(ax - bx) + Math.abs(ay - by) < .05) continue;
+            g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(p1.x, p1.y, bx, by);
+            g.lineWidth = Math.max(.5, base * 2 * t * t);
+            g.strokeStyle = `rgba(242,244,243,${(t * .9).toFixed(3)})`;
+            g.stroke();
+          }
+          // head
+          const target = s.link ? 26 : s.down ? 3.5 : 5 + this.speed * .03;
+          this.head += (target - this.head) * .2;
+          g.fillStyle = '#f2f4f3';
+          g.beginPath(); g.arc(s.mx, s.my, this.head, 0, Math.PI * 2); g.fill();
+          // click ripple
+          if (s.down && !this.wasDown) this.rip.push({ x: s.mx, y: s.my, r: this.head, a: 1 });
+          this.wasDown = s.down;
+          this.rip = this.rip.filter(r => r.a > .02);
+          for (const r of this.rip) {
+            r.r += (60 - r.r) * .12; r.a *= .9;
+            g.beginPath(); g.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+            g.lineWidth = 1.2; g.strokeStyle = `rgba(242,244,243,${r.a.toFixed(3)})`; g.stroke();
+          }
+        } },
       system: { name: 'System', system: true },
     };
     let cur = null;
@@ -756,6 +797,7 @@ html.cc input, html.cc textarea { cursor: text !important; }
     let labEl = null;
     function use(name) {
       if (!STYLES[name]) name = DEFAULT_CURSOR;
+      if (cur && cur.fit) removeEventListener('resize', cur.fit);
       layer.innerHTML = ''; cur = STYLES[name];
       root.classList.toggle('cc', !cur.system);
       layer.style.mixBlendMode = cur.blend ? 'difference' : 'normal';
