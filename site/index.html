@@ -689,7 +689,7 @@ html.cc input, html.cc textarea { cursor: text !important; }
   })();
 
   // ---- custom cursors
-  const DEFAULT_CURSOR = 'crosshair';
+  const DEFAULT_CURSOR = 'trail';
   if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
     const root = document.documentElement;
     const layer = document.createElement('div'); layer.className = 'cur-layer'; layer.setAttribute('aria-hidden', 'true');
@@ -793,7 +793,7 @@ html.cc input, html.cc textarea { cursor: text !important; }
       system: { name: 'System', system: true },
     };
     let cur = null;
-    const lab = /^(file:|http:\/\/(localhost|127\.0\.0\.1))/.test(location.href) || /[?&]lab\b/.test(location.search);
+    const lab = /[?&]lab\b/.test(location.search);   // add ?lab to the address to try the other cursors
     let labEl = null;
     function use(name) {
       if (!STYLES[name]) name = DEFAULT_CURSOR;

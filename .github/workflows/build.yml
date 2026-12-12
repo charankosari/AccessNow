@@ -1,11 +1,13 @@
 name: build
 
-# Builds only when useful: a release tag (v1.2.3), a pull request, or the "Run workflow" button.
-# Downloads of released files never run Actions.
+# Builds the app only when useful: a release tag (v1.2.3), a pull request that changes the app,
+# or the "Run workflow" button. Ordinary pushes to main never build the app; changes to site/
+# only redeploy the website (see site.yml). Downloads of released files never run Actions.
 on:
   push:
     tags: ["v*"]
   pull_request:
+    paths-ignore: ["site/**", "**/*.md", ".github/workflows/site.yml", "promo-reel/**", "promo-reel-v2/**"]
   workflow_dispatch:
 
 permissions:
