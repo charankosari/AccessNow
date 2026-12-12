@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AccessNow – your computer, from any browser</title>
+<meta name="description" content="Free, open-source remote desktop for Windows, macOS and Linux. Control it from any browser. No account.">
+<meta name="theme-color" content="#0e0e0e">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  document.documentElement.classList.add('js');
+  setTimeout(() => { if (!window.__ok) document.documentElement.classList.remove('js'); }, 2500);
+</script>
+<style>
+:root {
+  --ink: #0e0e0e; --paper: #f2f4f3;
+  --g1: #b4b7b6; --g2: #8a8d8c; --g3: #5c5f5e; --g4: #2b2c2c; --g5: #1a1b1b; --g6: #131414;
+  --sans: Geist, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Geist Mono", ui-monospace, Consolas, monospace;
+  --ease: cubic-bezier(.16, 1, .3, 1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--ink); color: var(--paper); font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 100; opacity: .07;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+a { color: inherit; text-decoration: none; }
+::selection { background: var(--paper); color: var(--ink); }
+.mono { font-family: var(--mono); }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 0 32px; }
+@media (max-width: 640px) { .wrap { padding: 0 20px; } }
+
+/* ---------- nav ---------- */
+.nav { position: fixed; top: 0; left: 0; right: 0; z-index: 50; mix-blend-mode: difference; }
+.nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 76px; }
+.nav img { height: 22px; display: block; }
+.nav .links { display: flex; align-items: center; gap: 30px; font-size: 14.5px; }
+.nav .links a { color: var(--paper); position: relative; }
+.nav .links a:not(.pill)::after { content: ""; position: absolute; left: 0; right: 0; bottom: -3px; height: 1px; background: currentColor; transform: scaleX(0); transform-origin: right; transition: transform .4s var(--ease); }
+.nav .links a:not(.pill):hover::after { transform: scaleX(1); transform-origin: left; }
+.nav .pill { border: 1px solid var(--paper); border-radius: 999px; padding: 7px 16px; transition: background .25s, color .25s; }
+.nav .pill:hover { background: var(--paper); color: var(--ink); }
+@media (max-width: 720px) { .nav .links a:not(.pill) { display: none; } }
+
+/* ---------- hero ---------- */
+.hero { padding-top: 150px; }
+.meta-row { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--g4); font: 13px var(--mono); color: var(--g2); text-transform: uppercase; letter-spacing: .06em; }
+.meta-row span { padding: 14px 0; }
+.meta-row span:nth-child(2) { text-align: center; } .meta-row span:nth-child(3) { text-align: right; }
+@media (max-width: 640px) { .meta-row { grid-template-columns: 1fr 1fr; } .meta-row span:nth-child(2) { display: none; } }
+
+h1.big { font-size: clamp(56px, 11.2vw, 172px); line-height: .9; letter-spacing: -0.058em; font-weight: 600; margin: 34px 0 0; }
+h1.big .ln { display: block; overflow: hidden; padding-bottom: .06em; margin-bottom: -.06em; }
+h1.big .ln > span { display: inline-block; }
+h1.big .soft { color: var(--g3); }
+.js h1.big .ln > span { transform: translateY(105%); animation: up 1.2s var(--ease) forwards; }
+.js h1.big .ln:nth-child(2) > span { animation-delay: .09s; } .js h1.big .ln:nth-child(3) > span { animation-delay: .18s; }
+@keyframes up { to { transform: none; } }
+
+.hero-foot { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: end; margin-top: 56px; }
+.hero-foot p { margin: 0; color: var(--g1); font-size: 19px; line-height: 1.55; max-width: 470px; }
+.hero-foot .act { justify-self: end; text-align: right; }
+@media (max-width: 800px) { .hero-foot { grid-template-columns: 1fr; } .hero-foot .act { justify-self: start; text-align: left; } }
+.fade-in { opacity: 0; animation: fade 1.2s var(--ease) .45s forwards; }
+@keyframes fade { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+html:not(.js) .fade-in { opacity: 1; animation: none; }
+
+.btn { display: inline-flex; align-items: center; gap: 16px; height: 60px; padding: 0 11px 0 26px; border-radius: 999px;
+  font-weight: 500; font-size: 16.5px; background: var(--paper); color: var(--ink); transition: opacity .2s; }
+.btn .ar { width: 38px; height: 38px; border-radius: 50%; background: var(--ink); color: var(--paper); display: grid; place-items: center; }
+.btn .ar svg { width: 16px; height: 16px; }
+.btn:hover { opacity: .85; }
+.under { margin-top: 14px; font: 13px var(--mono); color: var(--g2); }
+.under a { color: var(--g1); border-bottom: 1px solid var(--g3); }
+.under a:hover { color: var(--paper); border-color: var(--paper); }
+
+/* ---------- demo ---------- */
+.demo { position: relative; margin: 90px 0 0; padding-bottom: 60px; }
+.demo-cap { display: flex; justify-content: space-between; font: 12.5px var(--mono); color: var(--g3); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 14px; }
+.demo-cap b { color: var(--g1); font-weight: 400; }
+.browser { position: relative; border: 1px solid var(--g4); border-radius: 16px; background: var(--g6); overflow: hidden; width: 84%; box-shadow: 0 60px 120px -50px #000; }
+.browser .chrome { display: flex; align-items: center; gap: 16px; height: 46px; padding: 0 16px; border-bottom: 1px solid var(--g4); }
+.browser .dots { display: flex; gap: 7px; } .browser .dots i { width: 11px; height: 11px; border-radius: 50%; border: 1px solid var(--g3); }
+.browser .url { flex: 1; max-width: 460px; margin: 0 auto; height: 28px; border-radius: 8px; background: var(--g5); font: 12.5px/28px var(--mono); color: var(--g2); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 10px; }
+.browser .url b { color: var(--paper); font-weight: 400; }
+.browser .live { font: 12px var(--mono); color: var(--g1); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.browser .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--paper); animation: blink 2s infinite; }
+@keyframes blink { 50% { opacity: .25; } }
+@media (max-width: 640px) { .browser .live { display: none; } }
+
+.desk { --cx: .62; --cy: .48; position: relative; aspect-ratio: 16 / 9; overflow: hidden; cursor: none;
+  background: radial-gradient(var(--g4) 1px, transparent 1px) 0 0 / 22px 22px, #0b0c0c; }
+.desk .w { position: absolute; border: 1px solid var(--g4); border-radius: 10px; background: #111212; overflow: hidden; }
+.desk .w .t { height: 30px; border-bottom: 1px solid var(--g4); display: flex; align-items: center; padding: 0 12px; gap: 6px; font: 11px var(--mono); color: var(--g3); }
+.desk .w .t i { width: 8px; height: 8px; border-radius: 50%; background: var(--g4); }
+.desk .w .t span { margin-left: 8px; }
+.desk .files { left: 6%; top: 9%; width: 44%; height: 62%; }
+.desk .files ul { list-style: none; margin: 0; padding: 10px 0; }
+.desk .files li { display: flex; align-items: center; gap: 12px; padding: 0 16px; height: 34px; font-size: 13px; color: var(--g1); }
+.desk .files li::before { content: ""; width: 16px; height: 13px; border: 1px solid var(--g3); border-radius: 2px; flex: none; }
+.desk .files li.sel { background: var(--paper); color: var(--ink); }
+.desk .files li.sel::before { border-color: var(--ink); }
+.desk .files li small { margin-left: auto; font: 11px var(--mono); color: var(--g3); }
+.desk .files li.sel small { color: var(--g3); }
+.desk .term { left: 46%; top: 30%; width: 46%; height: 52%; }
+.desk .term pre { margin: 0; padding: 14px 16px; font: 12px/1.75 var(--mono); color: var(--g2); white-space: pre; }
+.desk .term pre b { color: var(--paper); font-weight: 400; }
+.desk .term .caret { display: inline-block; width: 7px; height: 13px; background: var(--paper); vertical-align: -2px; animation: blink 1s steps(1) infinite; }
+.desk .dock { position: absolute; left: 50%; bottom: 4%; transform: translateX(-50%); display: flex; gap: 10px; padding: 8px; border: 1px solid var(--g4); border-radius: 14px; background: #111212cc; }
+.desk .dock i { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--g3); }
+.desk .dock i:nth-child(2) { background: var(--paper); border-color: var(--paper); }
+.desk .cur { position: absolute; left: calc(var(--cx) * 100%); top: calc(var(--cy) * 100%); width: 22px; z-index: 5; pointer-events: none; filter: drop-shadow(0 2px 4px #000c); }
+.desk .ripple { position: absolute; left: calc(var(--cx) * 100%); top: calc(var(--cy) * 100%); width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 1px solid var(--paper); opacity: 0; pointer-events: none; z-index: 4; }
+.desk.click .ripple { animation: rip .6s var(--ease); }
+@keyframes rip { from { opacity: .9; transform: scale(.3); } to { opacity: 0; transform: scale(1.6); } }
+
+.phone { position: absolute; right: 0; bottom: 0; width: 42%; border: 1px solid var(--g3); border-radius: 34px; padding: 9px; background: var(--ink); box-shadow: 0 50px 100px -30px #000, 0 0 0 8px var(--ink); }
+.phone .scr { border-radius: 26px; overflow: hidden; background: #070707; aspect-ratio: 19.5 / 9; display: flex; align-items: center; position: relative; }
+.phone .island { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); width: 18px; height: 26%; border-radius: 12px; background: #000; border: 1px solid var(--g5); }
+.phone .mirror { height: 100%; aspect-ratio: 16 / 9; margin-left: 9%; overflow: hidden; position: relative; border-left: 1px solid var(--g5); border-right: 1px solid var(--g5); }
+.phone .mirror .desk { cursor: auto; position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.phone .ph-bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.phone .ph-bar i { width: 28px; height: 28px; border-radius: 9px; border: 1px solid var(--g4); display: grid; place-items: center; color: var(--g2); }
+.phone .ph-bar svg { width: 13px; height: 13px; }
+.phone .ph-top { position: absolute; left: calc(9% + 10px); top: 8px; z-index: 6; font: 10px var(--mono); color: var(--g1); background: #0e0e0ecc; border: 1px solid var(--g4); border-radius: 6px; padding: 2px 8px; }
+@media (max-width: 800px) { .browser { width: 100%; } .phone { position: relative; margin: -60px 0 0 auto; width: 78%; } }
+@media (max-width: 1100px) { .browser .desk { zoom: .8; } }
+@media (max-width: 800px) { .browser .desk { zoom: .62; } .demo-cap span:last-child { display: none; } }
+@media (max-width: 520px) { .browser .desk { zoom: .45; } }
+
+/* ---------- sections ---------- */
+section.block { padding-top: 150px; }
+.sec-head { display: grid; grid-template-columns: 1fr 2fr; gap: 40px; border-top: 1px solid var(--g4); padding-top: 18px; margin-bottom: 70px; }
+.sec-head .tag { font: 13px var(--mono); color: var(--g2); text-transform: uppercase; letter-spacing: .06em; }
+.sec-head h2 { font-size: clamp(38px, 5.4vw, 76px); line-height: .98; letter-spacing: -0.045em; font-weight: 600; margin: 0; }
+.sec-head h2 .soft { color: var(--g3); }
+@media (max-width: 800px) { .sec-head { grid-template-columns: 1fr; gap: 18px; margin-bottom: 48px; } }
+
+/* connect */
+.connect { display: grid; grid-template-columns: 1fr 2fr; gap: 40px; align-items: start; }
+.appcard { border: 1px solid var(--g4); border-radius: 18px; background: var(--g6); padding: 26px; position: sticky; top: 110px; }
+.appcard .lbl { font: 11.5px var(--mono); color: var(--g3); text-transform: uppercase; letter-spacing: .08em; }
+.appcard .id { font: 500 clamp(30px, 3.2vw, 40px)/1.1 var(--mono); letter-spacing: -.02em; margin: 6px 0 22px; }
+.appcard .pw { font: 500 22px var(--mono); margin: 6px 0 24px; letter-spacing: .02em; }
+.appcard .qrrow { display: flex; gap: 18px; align-items: center; border-top: 1px solid var(--g4); padding-top: 22px; }
+.appcard canvas { width: 104px; height: 104px; border-radius: 8px; background: var(--paper); padding: 8px; image-rendering: pixelated; flex: none; }
+.appcard .qrrow p { margin: 0; color: var(--g2); font-size: 14px; }
+.steps { list-style: none; margin: 0; padding: 0; }
+.steps li { display: grid; grid-template-columns: 120px 1fr; gap: 20px; padding: 34px 0; border-bottom: 1px solid var(--g4); }
+.steps li:first-child { padding-top: 0; }
+.steps .n { font: 500 15px var(--mono); color: var(--g3); padding-top: 10px; }
+.steps h3 { font-size: clamp(26px, 2.8vw, 38px); line-height: 1.08; letter-spacing: -0.035em; font-weight: 600; margin: 0 0 10px; }
+.steps p { margin: 0; color: var(--g2); font-size: 17px; max-width: 520px; }
+@media (max-width: 900px) { .connect { grid-template-columns: 1fr; } .appcard { position: static; max-width: 420px; } .steps li { grid-template-columns: 56px 1fr; } }
+
+/* feature rows */
+.rows { border-top: 1px solid var(--g4); }
+.row { position: relative; display: grid; grid-template-columns: 120px 1.25fr 1fr 40px; gap: 20px; align-items: center; padding: 34px 20px; margin: 0 -20px; border-bottom: 1px solid var(--g4); overflow: hidden; isolation: isolate; }
+.row::before { content: ""; position: absolute; inset: 0; background: var(--paper); transform: scaleY(0); transform-origin: bottom; transition: transform .55s var(--ease); z-index: -1; }
+.row:hover::before { transform: scaleY(1); transform-origin: top; }
+.row .n { font: 14px var(--mono); color: var(--g3); transition: color .3s; }
+.row h3 { font-size: clamp(26px, 3.4vw, 46px); line-height: 1; letter-spacing: -0.04em; font-weight: 600; margin: 0; transition: color .3s, transform .55s var(--ease); }
+.row p { margin: 0; color: var(--g2); font-size: 16px; transition: color .3s; }
+.row svg { width: 26px; height: 26px; color: var(--g3); transition: color .3s, transform .55s var(--ease); justify-self: end; }
+.row:hover h3 { color: var(--ink); transform: translateX(10px); }
+.row:hover .n, .row:hover p { color: #3c3e3d; }
+.row:hover svg { color: var(--ink); transform: rotate(-45deg); }
+@media (max-width: 800px) { .row { grid-template-columns: 44px 1fr; } .row p { grid-column: 2; } .row svg { display: none; } }
+
+/* download */
+.oses { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--g4); border-left: 1px solid var(--g4); }
+.os { border-right: 1px solid var(--g4); border-bottom: 1px solid var(--g4); padding: 30px; display: flex; flex-direction: column; min-height: 400px; transition: background .4s var(--ease), color .4s; }
+.os .top { display: flex; justify-content: space-between; align-items: flex-start; }
+.os .top svg { width: 30px; height: 30px; }
+.os .you { font: 11.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; border: 1px solid currentColor; border-radius: 999px; padding: 3px 10px; visibility: hidden; }
+.os h3 { font-size: clamp(40px, 4.4vw, 62px); letter-spacing: -0.05em; line-height: 1; font-weight: 600; margin: auto 0 6px; padding-top: 60px; }
+.os .req { font: 13px var(--mono); color: var(--g2); margin-bottom: 26px; }
+.os a.file { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 15px 0; border-top: 1px solid var(--g4); font-size: 15px; }
+.os a.file span { font: 13.5px var(--mono); word-break: break-all; }
+.os a.file small { font: 12.5px var(--mono); color: var(--g2); white-space: nowrap; display: flex; align-items: center; gap: 8px; }
+.os a.file small svg { width: 15px; height: 15px; transition: transform .4s var(--ease); }
+.os a.file:hover small svg { transform: translateY(3px); }
+.os a.file:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.os.mine { background: var(--paper); color: var(--ink); }
+.os.mine .you { visibility: visible; }
+.os.mine .req, .os.mine a.file small { color: #545756; }
+.os.mine a.file { border-color: #c9cccb; }
+@media (max-width: 900px) { .oses { grid-template-columns: 1fr; } .os { min-height: 0; } .os h3 { padding-top: 40px; } }
+.dl-note { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 40px; }
+@media (max-width: 900px) { .dl-note { grid-template-columns: 1fr; } }
+.dl-note p { margin: 0; color: var(--g2); font-size: 14.5px; }
+.dl-note p a { color: var(--paper); border-bottom: 1px solid var(--g3); }
+.term-box { border: 1px solid var(--g4); border-radius: 14px; background: var(--g6); overflow: hidden; }
+.term-box .tabs { display: flex; border-bottom: 1px solid var(--g4); }
+.term-box .tabs button { font: 12.5px var(--mono); color: var(--g2); background: none; border: 0; border-right: 1px solid var(--g4); padding: 11px 16px; cursor: pointer; text-transform: uppercase; letter-spacing: .05em; }
+.term-box .tabs button.on { color: var(--paper); background: var(--g5); }
+.term-box .tabs .copy { margin-left: auto; border-right: 0; border-left: 1px solid var(--g4); }
+.term-box .tabs .copy:hover { color: var(--paper); }
+.term-box pre { margin: 0; padding: 16px; font: 13px/1.6 var(--mono); overflow-x: auto; color: var(--paper); }
+.term-box pre .p { color: var(--g3); user-select: none; }
+
+/* footer */
+footer.wrap { padding-top: 160px; }
+.foot-top { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 40px; border-top: 1px solid var(--g4); padding-top: 26px; }
+.foot-top h4 { font: 12.5px var(--mono); color: var(--g3); text-transform: uppercase; letter-spacing: .08em; margin: 0 0 14px; font-weight: 400; }
+.foot-top p { margin: 0; color: var(--g1); font-size: 22px; line-height: 1.3; letter-spacing: -0.02em; max-width: 440px; }
+.foot-top ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.foot-top ul a { color: var(--g1); } .foot-top ul a:hover { color: var(--paper); }
+@media (max-width: 800px) { .foot-top { grid-template-columns: 1fr 1fr; } .foot-top > div:first-child { grid-column: span 2; } }
+.wordmark { margin-top: 110px; padding-bottom: 28px; }
+.wordmark img { width: 100%; display: block; opacity: .95; }
+.legal { display: flex; justify-content: space-between; padding: 0 0 36px; font: 12.5px var(--mono); color: var(--g3); gap: 20px; flex-wrap: wrap; }
+.legal { align-items: center; }
+.legal a { color: var(--g1); transition: color .2s; }
+.legal a:hover { color: var(--paper); }
+.legal .social { display: flex; gap: 22px; }
+.legal .social a { display: inline-flex; align-items: center; gap: 8px; }
+.legal .social svg { width: 15px; height: 15px; }
+
+/* rotating word */
+h1.big .rot { display: inline-block; will-change: transform; }
+
+/* progress line */
+.progress { position: fixed; top: 0; left: 0; right: 0; height: 2px; background: var(--paper); transform-origin: 0 50%; transform: scaleX(0); z-index: 60; mix-blend-mode: difference; }
+
+/* marquee */
+.marquee { margin-top: 120px; border-top: 1px solid var(--g4); border-bottom: 1px solid var(--g4); overflow: hidden; padding: 26px 0; }
+.marquee .track { display: flex; width: max-content; animation: slide 48s linear infinite; }
+.marquee:hover .track { animation-play-state: paused; }
+.marquee .item { display: flex; align-items: center; gap: 34px; padding-right: 34px; font-size: clamp(26px, 3.2vw, 44px); letter-spacing: -0.035em; font-weight: 500; white-space: nowrap; color: var(--g3); transition: color .3s; }
+.marquee .item:hover { color: var(--paper); }
+.marquee .item::after { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--g3); }
+@keyframes slide { to { transform: translateX(-50%); } }
+@media (max-width: 800px) { .marquee { margin-top: 40px; padding: 18px 0; } .demo { padding-bottom: 20px; } }
+
+/* specs */
+.specs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 40px; border-top: 1px solid var(--g4); }
+.spec { display: grid; grid-template-columns: 170px 1fr; gap: 20px; padding: 20px 0; border-bottom: 1px solid var(--g4); align-items: baseline; }
+.spec dt { font: 12.5px var(--mono); color: var(--g3); text-transform: uppercase; letter-spacing: .07em; }
+.spec dd { margin: 0; font-size: 16px; color: var(--g1); }
+.spec dd b { color: var(--paper); font-weight: 500; }
+@media (max-width: 900px) { .specs { grid-template-columns: 1fr; } .spec { grid-template-columns: 130px 1fr; } }
+
+/* feature preview that follows the cursor */
+.peek { position: fixed; left: 0; top: 0; width: 240px; height: 170px; border-radius: 14px; background: var(--ink); border: 1px solid var(--g3);
+  pointer-events: none; z-index: 40; opacity: 0; scale: .6; transition: opacity .3s var(--ease), scale .45s var(--ease); overflow: hidden; box-shadow: 0 30px 60px -20px #000; }
+.peek.on { opacity: 1; scale: 1; }
+.peek svg { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .25s; }
+.peek svg.on { opacity: 1; }
+@media (hover: none), (max-width: 900px) { .peek { display: none; } }
+
+/* final call */
+.final { padding-top: 170px; }
+.final h2 { font-size: clamp(54px, 10vw, 150px); line-height: .9; letter-spacing: -0.058em; font-weight: 600; margin: 0 0 50px; }
+.final h2 .soft { color: var(--g3); }
+.final .act { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; }
+.final .act p { margin: 0; color: var(--g2); font: 13px var(--mono); }
+
+/* custom cursors (mouse only) */
+.cur-layer { position: fixed; inset: 0; pointer-events: none; z-index: 200; transition: opacity .2s; }
+.cur-layer > * { position: absolute; left: 0; top: 0; will-change: transform; }
+html.c-out .cur-layer, html.c-hide .cur-layer { opacity: 0; }
+html.cc, html.cc * { cursor: none !important; }
+html.cc input, html.cc textarea { cursor: text !important; }
+/* crosshair */
+.k-cross { width: 22px; height: 22px; margin: -11px 0 0 -11px; }
+.k-cross::before, .k-cross::after { content: ""; position: absolute; background: var(--paper); transition: transform .3s var(--ease); }
+.k-cross::before { left: 10.5px; top: 0; width: 1px; height: 22px; }
+.k-cross::after { top: 10.5px; left: 0; height: 1px; width: 22px; }
+.k-cross.on::before, .k-cross.on::after { transform: scale(.25); }
+.k-cross.dn::before, .k-cross.dn::after { transform: scale(.6); }
+.k-lbl { font: 10.5px/1 var(--mono); color: var(--paper); letter-spacing: .05em; white-space: nowrap; text-transform: uppercase; }
+/* ring */
+.k-dot { width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--paper); transition: opacity .2s; }
+.k-dot.off { opacity: 0; }
+.k-ring { width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; border: 1px solid var(--paper);
+  transition: width .35s var(--ease), height .35s var(--ease), margin .35s var(--ease), background .35s; }
+.k-ring.on { width: 60px; height: 60px; margin: -30px 0 0 -30px; background: var(--paper); }
+.k-ring.dn { width: 26px; height: 26px; margin: -13px 0 0 -13px; }
+/* arrow */
+.k-arrow { width: 20px; height: 28px; margin: -1px 0 0 -1px; filter: drop-shadow(0 2px 4px #0009); transition: scale .2s; }
+.k-arrow.dn { scale: .88; }
+.k-pill { font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .05em; background: var(--paper); color: var(--ink);
+  padding: 6px 8px; border-radius: 6px; white-space: nowrap; opacity: 0; scale: .7; transform-origin: 0 0; transition: opacity .2s, scale .3s var(--ease); }
+.k-pill.on { opacity: 1; scale: 1; }
+/* blob */
+.k-blob { width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--paper);
+  transition: width .4s var(--ease), height .4s var(--ease), margin .4s var(--ease); }
+.k-blob.on { width: 76px; height: 76px; margin: -38px 0 0 -38px; }
+.k-blob.dn { width: 12px; height: 12px; margin: -6px 0 0 -6px; }
+/* snap */
+.k-snap { border: 1px solid var(--paper); border-radius: 17px; }
+/* trail */
+.k-trail { border-radius: 50%; background: var(--paper); }
+/* switcher, shown only when previewing locally or with ?lab */
+.lab { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 150; display: flex; align-items: center; gap: 4px; padding: 5px;
+  background: #0e0e0ee8; border: 1px solid var(--g3); border-radius: 999px; backdrop-filter: blur(8px); font: 12px var(--mono); box-shadow: 0 20px 50px -10px #000; }
+.lab span { color: var(--g2); padding: 0 10px 0 12px; text-transform: uppercase; letter-spacing: .06em; font-size: 11px; }
+.lab button { font: inherit; color: var(--g1); background: none; border: 0; border-radius: 999px; padding: 7px 12px; }
+.lab button:hover { color: var(--paper); }
+.lab button.on { background: var(--paper); color: var(--ink); }
+@media (hover: none) { .lab { display: none; } }
+
+/* reveal */
+.js .rv { opacity: 0; transform: translateY(40px); transition: opacity 1.1s var(--ease), transform 1.1s var(--ease); }
+.js .rv.in { opacity: 1; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .js .rv, .js h1.big .ln > span, .fade-in { opacity: 1 !important; transform: none !important; }
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v14m0 0-6-6m6 6 6-6"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m0 0-6-6m6 6-6 6"/></symbol>
+  <symbol id="win" viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.1 10.4 4v7.1H3V5.1Zm8.3-1.2L21 2.5v8.6h-9.7V3.9ZM3 12.9h7.4V20L3 18.9v-6Zm8.3 0H21v8.6l-9.7-1.4v-7.2Z"/></symbol>
+  <symbol id="mac" viewBox="0 0 24 24" fill="currentColor"><path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.97-3.46a4.24 4.24 0 0 0-3.34-1.8c-1.42-.15-2.77.83-3.5.83-.72 0-1.83-.81-3.01-.79a4.460 4.460 0 0 0-3.77 2.290c-1.61 2.79-.41 6.920 1.16 9.18.77 1.1 1.68 2.35 2.88 2.3 1.16-.04 1.6-.74 3-.74 1.39 0 1.79.74 3.01.72 1.25-.02 2.04-1.12 2.8-2.23a9.9 9.9 0 0 0 1.27-2.6 4.04 4.04 0 0 1-2.470-3.7ZM14.07 5.85A4.020 4.020 0 0 0 15 2.950a4.1 4.1 0 0 0-2.65 1.37 3.84 3.84 0 0 0-.96 2.8 3.39 3.39 0 0 0 2.68-1.270Z"/></symbol>
+  <symbol id="tux" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 2.5c-2.3 0-3.4 1.9-3.4 4.2 0 1.3-.3 2.1-1 3.2-1 1.6-2.6 3.6-2.6 6 0 1 .3 1.8.3 1.8l-1.3 1.2c-.3.6.2 1.3 1 1.5l3 .9c.8.2 1.4-.2 1.6-.7h4.8c.2.5.8.9 1.6.7l3-.9c.8-.2 1.3-.9 1-1.5l-1.3-1.2s.3-.8.3-1.8c0-2.4-1.6-4.4-2.6-6-.7-1.1-1-1.9-1-3.2 0-2.3-1.1-4.2-3.4-4.2Z"/><circle cx="10.4" cy="7.2" r=".6" fill="currentColor"/><circle cx="13.6" cy="7.2" r=".6" fill="currentColor"/><path d="M10.6 9.4 12 10.5l1.4-1.1"/></symbol>
+</svg>
+
+<div class="progress" id="progress"></div>
+
+<div class="peek" id="peek" aria-hidden="true"></div>
+<nav class="nav">
+  <div class="wrap">
+    <a href="#"><img src="logo.png" alt="AccessNow"></a>
+    <div class="links">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="https://github.com/charankosari/AccessNow">GitHub</a>
+      <a class="pill" href="#download">Download</a>
+    </div>
+  </div>
+</nav>
+
+<main>
+  <!-- HERO -->
+  <header class="hero wrap">
+    <div class="meta-row fade-in"><span>Remote desktop</span><span>Windows / macOS / Linux</span><span>Free &amp; open source</span></div>
+    <h1 class="big">
+      <span class="ln"><span>Your computer,</span></span>
+      <span class="ln"><span>from any</span></span>
+      <span class="ln"><span class="soft rot" id="rot">browser.</span></span>
+    </h1>
+    <div class="hero-foot fade-in">
+      <p>Install AccessNow on the computer you want to reach, then control it from your phone, a tablet or another laptop.
+         There's nothing to install on the other device, and you don't need an account.</p>
+      <div class="act">
+        <a class="btn" id="heroBtn" href="#download"><span id="heroLabel">Download AccessNow</span><span class="ar"><svg><use href="#down"/></svg></span></a>
+        <div class="under" id="heroMeta">Windows, macOS, Linux · <a href="#download">all downloads</a></div>
+      </div>
+    </div>
+
+    <div class="demo fade-in" aria-hidden="true">
+      <div class="demo-cap"><span><b>Move your mouse</b> over the screen</span><span id="capRight">Same cursor on every device</span></div>
+      <div class="browser">
+        <div class="chrome">
+          <div class="dots"><i></i><i></i><i></i></div>
+          <div class="url">https://<b>your-pc</b>.trycloudflare.com/?id=482913057</div>
+          <div class="live">Connected</div>
+        </div>
+        <div class="desk" id="desk">
+          <div class="w files">
+            <div class="t"><i></i><i></i><i></i><span>~/Projects</span></div>
+            <ul>
+              <li>accessnow <small>folder</small></li>
+              <li class="sel">holiday-photos <small>folder</small></li>
+              <li>notes.md <small>4 KB</small></li>
+              <li>invoice-march.pdf <small>212 KB</small></li>
+              <li>song-demo.wav <small>38 MB</small></li>
+              <li>todo.txt <small>1 KB</small></li>
+            </ul>
+          </div>
+          <div class="w term">
+            <div class="t"><i></i><i></i><i></i><span>terminal</span></div>
+<pre><b>$</b> accessnow --tunnel
+  ID         482 913 057
+  Password   ••••••••
+  Internet   https://your-pc.trycloudflare.com
+  Same Wi-Fi http://192.168.1.24:8080
+<b>●</b> 1 viewer connected
+<b>$</b> <span class="caret"></span></pre>
+          </div>
+          <div class="dock"><i></i><i></i><i></i><i></i><i></i></div>
+          <span class="ripple"></span>
+          <svg class="cur" viewBox="0 0 16 24"><path d="M1 1 L1 19 L5.5 14.8 L8.6 22 L11.6 20.7 L8.6 13.7 L14.6 13.7 Z" fill="#f2f4f3" stroke="#0e0e0e" stroke-width="1.3" stroke-linejoin="round"/></svg>
+        </div>
+      </div>
+      <div class="phone">
+        <div class="scr">
+          <div class="island"></div>
+          <div class="ph-top">● 482 913 057</div>
+          <div class="mirror" id="mirror"></div>
+          <div class="ph-bar">
+            <i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M7 14h10"/></svg></i>
+            <i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg></i>
+            <i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg></i>
+            <i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></i>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="marquee" aria-label="What people use it for"><div class="track"><span class="item">Help your parents with their laptop</span><span class="item">Grab a file you left at home</span><span class="item">Check on a long render</span><span class="item">Present from your phone</span><span class="item">Fix a server from the couch</span><span class="item">Restart a stuck download</span><span class="item">Show a friend how it's done</span><span class="item">Use your desktop apps on a tablet</span><span aria-hidden="true" style="display:contents"><span class="item">Help your parents with their laptop</span><span class="item">Grab a file you left at home</span><span class="item">Check on a long render</span><span class="item">Present from your phone</span><span class="item">Fix a server from the couch</span><span class="item">Restart a stuck download</span><span class="item">Show a friend how it's done</span><span class="item">Use your desktop apps on a tablet</span></span></div></div>
+
+  <!-- HOW -->
+  <section class="block wrap" id="how">
+    <div class="sec-head rv"><div class="tag">01 — How it works</div><h2>Connected in a minute. <span class="soft">No sign-up, no router settings.</span></h2></div>
+    <div class="connect">
+      <div class="appcard rv">
+        <div class="lbl">This computer's ID</div>
+        <div class="id">482 913 057</div>
+        <div class="lbl">Password</div>
+        <div class="pw">k7m2·x9qa</div>
+        <div class="qrrow"><canvas id="qr" width="25" height="25"></canvas><p>Scan with your phone's camera to open the viewer instantly.</p></div>
+      </div>
+      <ol class="steps">
+        <li class="rv"><div class="n">01</div><div><h3>Install and open it</h3><p>Download AccessNow for your computer and open it. The window shows an ID, a password and a QR code.</p></div></li>
+        <li class="rv"><div class="n">02</div><div><h3>Scan the code</h3><p>Point your phone's camera at the QR code, or type the address it shows into any browser on any device.</p></div></li>
+        <li class="rv"><div class="n">03</div><div><h3>Enter the password</h3><p>Your desktop appears. Tap, drag, type and scroll as if you were sitting in front of it.</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- FEATURES -->
+  <section class="block wrap" id="features">
+    <div class="sec-head rv"><div class="tag">02 — Features</div><h2>One small app. <span class="soft">Everything built in.</span></h2></div>
+    <div class="rows">
+      <div class="row rv" data-peek="0"><span class="n">01</span><h3>Any device</h3><p>Safari, Chrome, Firefox or Edge on a phone, tablet or laptop. Touch, mouse and keyboard all work.</p><svg><use href="#arrow"/></svg></div>
+      <div class="row rv" data-peek="1"><span class="n">02</span><h3>From anywhere</h3><p>One switch gives you a free https address through Cloudflare. No port forwarding.</p><svg><use href="#arrow"/></svg></div>
+      <div class="row rv" data-peek="2"><span class="n">03</span><h3>Sound and voice</h3><p>Hear the computer's audio, and talk with the person sitting at it.</p><svg><use href="#arrow"/></svg></div>
+      <div class="row rv" data-peek="3"><span class="n">04</span><h3>Private by default</h3><p>A password on every session. Switch remote control off at any time. Nothing is stored in the cloud.</p><svg><use href="#arrow"/></svg></div>
+      <div class="row rv" data-peek="4"><span class="n">05</span><h3>Self-hostable</h3><p>Run your own relay on a server or in Docker for a permanent address on your own domain.</p><svg><use href="#arrow"/></svg></div>
+      <div class="row rv" data-peek="5"><span class="n">06</span><h3>Written in Rust</h3><p>One small binary. Only the parts of the screen that change are sent, so it stays smooth on a slow mobile connection.</p><svg><use href="#arrow"/></svg></div>
+    </div>
+  </section>
+
+  <!-- SPECS -->
+  <section class="block wrap" id="specs">
+    <div class="sec-head rv"><div class="tag">03 — Specs</div><h2>Under the hood. <span class="soft">No surprises.</span></h2></div>
+    <dl class="specs rv">
+      <div class="spec"><dt>Computer</dt><dd><b>Windows</b> 10/11 · <b>macOS</b> Apple Silicon &amp; Intel · <b>Linux</b> X11 &amp; Wayland</dd></div>
+      <div class="spec"><dt>Viewer</dt><dd>Any modern browser. Can be added to the home screen as an app.</dd></div>
+      <div class="spec"><dt>Video</dt><dd>Only the changed parts of the screen, sent as JPEG over a WebSocket</dd></div>
+      <div class="spec"><dt>Internet</dt><dd>Cloudflare quick tunnel, free with no account. Or your own relay.</dd></div>
+      <div class="spec"><dt>Same Wi-Fi</dt><dd>Built-in web server on port <b>8080</b>, or the next free port</dd></div>
+      <div class="spec"><dt>Sound</dt><dd>Computer audio to the viewer, plus two-way voice calls</dd></div>
+      <div class="spec"><dt>Account</dt><dd><b>None.</b> Every session needs the ID and password.</dd></div>
+      <div class="spec"><dt>Price</dt><dd><b>Free.</b> No plans, no limits, no ads.</dd></div>
+      <div class="spec"><dt>License</dt><dd>Apache-2.0, with the source on GitHub</dd></div>
+      <div class="spec"><dt>Written in</dt><dd>Rust, as one binary for each system</dd></div>
+    </dl>
+  </section>
+
+  <!-- DOWNLOAD -->
+  <section class="block wrap" id="download">
+    <div class="sec-head rv"><div class="tag">04 — Download</div><h2>Get AccessNow. <span class="soft">Free, forever.</span></h2></div>
+    <div class="oses rv">
+      <div class="os" data-os="windows">
+        <div class="top"><svg><use href="#win"/></svg><span class="you">Your system</span></div>
+        <h3>Windows</h3>
+        <div class="req">Windows 10 / 11 · x64</div>
+        <a class="file" href="https://github.com/charankosari/AccessNow/releases/latest/download/AccessNow-Setup.exe"><span>AccessNow-Setup.exe</span><small data-asset="AccessNow-Setup.exe">Installer<svg><use href="#down"/></svg></small></a>
+        <a class="file" href="https://github.com/charankosari/AccessNow/releases/latest/download/accessnow-windows-x64.exe"><span>accessnow-windows-x64.exe</span><small data-asset="accessnow-windows-x64.exe">Portable<svg><use href="#down"/></svg></small></a>
+      </div>
+      <div class="os" data-os="mac">
+        <div class="top"><svg><use href="#mac"/></svg><span class="you">Your system</span></div>
+        <h3>macOS</h3>
+        <div class="req">Apple Silicon + Intel</div>
+        <a class="file" href="https://github.com/charankosari/AccessNow/releases/latest/download/AccessNow.dmg"><span>AccessNow.dmg</span><small data-asset="AccessNow.dmg">App<svg><use href="#down"/></svg></small></a>
+        <a class="file" href="https://github.com/charankosari/AccessNow/releases/latest/download/accessnow-macos-universal"><span>accessnow-macos-universal</span><small data-asset="accessnow-macos-universal">CLI<svg><use href="#down"/></svg></small></a>
+      </div>
+      <div class="os" data-os="linux">
+        <div class="top"><svg><use href="#tux"/></svg><span class="you">Your system</span></div>
+        <h3>Linux</h3>
+        <div class="req">x64 · X11 and Wayland</div>
+        <a class="file" href="https://github.com/charankosari/AccessNow/releases/latest/download/accessnow-linux-x64.deb"><span>accessnow-linux-x64.deb</span><small data-asset="accessnow-linux-x64.deb">Debian / Ubuntu<svg><use href="#down"/></svg></small></a>
+        <a class="file" href="https://github.com/charankosari/AccessNow/releases/latest/download/accessnow-linux-x64"><span>accessnow-linux-x64</span><small data-asset="accessnow-linux-x64">Any distro<svg><use href="#down"/></svg></small></a>
+      </div>
+    </div>
+    <div class="dl-note rv">
+      <p>The files aren't code-signed yet, so you may see a warning the first time. On Windows, click More info → Run anyway.
+         On a Mac, right-click the app and choose Open. Older versions are on the <a href="https://github.com/charankosari/AccessNow/releases">releases page</a>.</p>
+      <div class="term-box">
+        <div class="tabs">
+          <button type="button" class="on" data-k="unix">macOS / Linux</button>
+          <button type="button" data-k="win">Windows</button>
+          <button type="button" class="copy" id="copy">Copy</button>
+        </div>
+        <pre><span class="p" id="pp">$ </span><span id="cmd"></span></pre>
+      </div>
+    </div>
+  </section>
+</main>
+
+<section class="final wrap">
+  <h2 class="rv">Take your desktop<br><span class="soft">anywhere.</span></h2>
+  <div class="act rv">
+    <a class="btn" id="finalBtn" href="#download"><span id="finalLabel">Download AccessNow</span><span class="ar"><svg><use href="#down"/></svg></span></a>
+    <p>Free · open source · ready in a minute</p>
+  </div>
+</section>
+
+<footer class="wrap">
+  <div class="foot-top rv">
+    <div><h4>AccessNow</h4><p>Free and open source under Apache-2.0. Fork it, change it, and make it yours.</p></div>
+    <div><h4>Project</h4><ul><li><a href="https://github.com/charankosari/AccessNow">Source code</a></li><li><a href="https://github.com/charankosari/AccessNow/releases">Releases</a></li><li><a href="https://github.com/charankosari/AccessNow/blob/main/CONTRIBUTING.md">Contribute</a></li></ul></div>
+    <div><h4>Help</h4><ul><li><a href="https://github.com/charankosari/AccessNow#readme">Documentation</a></li><li><a href="https://github.com/charankosari/AccessNow/issues">Report a problem</a></li><li><a href="#download">Download</a></li></ul></div>
+  </div>
+  <div class="wordmark rv"><img src="wordmark.png" alt="AccessNow"></div>
+  <div class="legal">
+    <span>@accessnow · made by <a href="https://github.com/charankosari">charankosari</a></span>
+    <span class="social">
+      <a href="https://www.instagram.com/_its_charan_kosari_/" aria-label="Instagram"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".6" fill="currentColor"/></svg>Instagram</a>
+      <a href="https://github.com/charankosari" aria-label="GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.4-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>GitHub</a>
+    </span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const REPO = 'charankosari/AccessNow';
+  const base = `https://github.com/${REPO}/releases/latest/download/`;
+  const cmds = {
+    unix: ['$ ', `curl -fsSL https://raw.githubusercontent.com/${REPO}/main/accessnow.sh | sh`],
+    win:  ['> ', `irm https://raw.githubusercontent.com/${REPO}/main/accessnow.ps1 | iex`],
+  };
+  const $ = s => document.querySelector(s);
+
+  // ---- terminal tabs
+  function setCmd(k) {
+    $('#pp').textContent = cmds[k][0]; $('#cmd').textContent = cmds[k][1];
+    document.querySelectorAll('.term-box [data-k]').forEach(b => b.classList.toggle('on', b.dataset.k === k));
+  }
+  document.querySelectorAll('.term-box [data-k]').forEach(b => b.addEventListener('click', () => setCmd(b.dataset.k)));
+  $('#copy').addEventListener('click', () => navigator.clipboard.writeText($('#cmd').textContent).then(() => {
+    $('#copy').textContent = 'Copied'; setTimeout(() => $('#copy').textContent = 'Copy', 1400);
+  }));
+  setCmd('unix');
+
+  // ---- detect the visitor's system
+  const ua = navigator.userAgent;
+  const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+  const mobile = /Android|iPhone|iPad|iPod/i.test(ua) || (navigator.maxTouchPoints > 1 && /Mac/.test(plat));
+  let os = null;
+  if (!mobile) {
+    if (/Win/i.test(plat) || /Windows/i.test(ua)) os = 'windows';
+    else if (/Mac/i.test(plat) || /Mac OS X/i.test(ua)) os = 'mac';
+    else if (/Linux|X11|CrOS/i.test(plat + ua)) os = 'linux';
+  }
+  const pick = { windows: ['AccessNow-Setup.exe', 'Download for Windows'],
+                 mac: ['AccessNow.dmg', 'Download for macOS'],
+                 linux: ['accessnow-linux-x64.deb', 'Download for Linux'] }[os];
+  if (pick) {
+    $('#heroBtn').href = $('#finalBtn').href = base + pick[0];
+    $('#heroLabel').textContent = $('#finalLabel').textContent = pick[1];
+    $(`.os[data-os="${os}"]`).classList.add('mine');
+    if (os === 'windows') setCmd('win');
+  } else if (mobile) {
+    $('#heroMeta').textContent = 'On a phone? Install it on the computer first, then scan its QR code.';
+    $('#capRight').textContent = 'Drag on the screen';
+  }
+
+  // ---- version + sizes from the latest release
+  fetch(`https://api.github.com/repos/${REPO}/releases/latest`).then(r => r.ok ? r.json() : null).then(rel => {
+    if (!rel) return;
+    for (const a of rel.assets || []) {
+      const el = document.querySelector(`[data-asset="${a.name}"]`);
+      if (el) el.firstChild.textContent = (a.size / 1048576).toFixed(1) + ' MB';
+    }
+    if (!mobile && rel.tag_name) $('#heroMeta').innerHTML = `${rel.tag_name} · <a href="${rel.html_url}">release notes</a> · <a href="#download">all downloads</a>`;
+  }).catch(() => {});
+
+  // ---- demo: one cursor, mirrored on the phone
+  const desk = $('#desk');
+  const copy = desk.cloneNode(true); copy.removeAttribute('id');
+  $('#mirror').appendChild(copy);
+  const desks = [desk, copy];
+  const mirror = $('#mirror');
+  function fit() {
+    const W = desk.offsetWidth, w = mirror.clientWidth, k = w / W;
+    copy.style.width = W + 'px';
+    copy.style.transform = `scale(${k})`;
+  }
+  fit(); addEventListener('resize', fit);
+  if (document.fonts) document.fonts.ready.then(fit);
+  const set = (x, y) => desks.forEach(d => { d.style.setProperty('--cx', x); d.style.setProperty('--cy', y); });
+  const click = () => desks.forEach(d => { d.classList.remove('click'); void d.offsetWidth; d.classList.add('click'); });
+  let tx = .62, ty = .48, x = tx, y = ty, lastUser = 0;
+  const follow = (el, e) => {
+    const r = el.getBoundingClientRect();
+    tx = Math.min(.97, Math.max(0, (e.clientX - r.left) / r.width));
+    ty = Math.min(.95, Math.max(0, (e.clientY - r.top) / r.height));
+    lastUser = performance.now();
+  };
+  desks.forEach(d => {
+    d.addEventListener('pointermove', e => follow(d, e));
+    d.addEventListener('pointerdown', e => { follow(d, e); click(); });
+  });
+  // when nobody is moving the mouse, it drives itself between a few spots
+  const tour = [[.62,.48,0],[.2,.33,1],[.2,.33,0],[.55,.86,1],[.72,.55,0],[.36,.49,1]];
+  let ti = 0, tNext = 0;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function frame(t) {
+    if (t - lastUser > 2500 && t > tNext) {
+      const [a, b, c] = tour[ti++ % tour.length]; tx = a; ty = b; tNext = t + 1700;
+      if (c) setTimeout(click, 900);
+    }
+    x += (tx - x) * .14; y += (ty - y) * .14;
+    set(x.toFixed(4), y.toFixed(4));
+    requestAnimationFrame(frame);
+  }
+  if (!reduce) requestAnimationFrame(frame);
+
+  // ---- decorative QR-style code
+  const qr = $('#qr').getContext('2d'); const N = 25;
+  qr.fillStyle = '#0e0e0e';
+  let seed = 482913057; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const finder = (ox, oy) => { for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) {
+    const edge = i === 0 || j === 0 || i === 6 || j === 6, core = i > 1 && i < 5 && j > 1 && j < 5;
+    if (edge || core) qr.fillRect(ox + i, oy + j, 1, 1); } };
+  const inFinder = (i, j) => (i < 8 && j < 8) || (i > N - 9 && j < 8) || (i < 8 && j > N - 9);
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (!inFinder(i, j) && rnd() > .52) qr.fillRect(i, j, 1, 1);
+  finder(0, 0); finder(N - 7, 0); finder(0, N - 7);
+
+  // ---- reveal on scroll
+  // ---- rotating last word of the headline
+  const rot = $('#rot'), words = ['browser.', 'phone.', 'tablet.', 'laptop.'];
+  let wi = 0;
+  const E = 'cubic-bezier(.7,0,.3,1)';
+  if (!reduce) setTimeout(function swap() {
+    rot.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-110%)' }], { duration: 450, easing: E, fill: 'forwards' }).onfinish = () => {
+      wi = (wi + 1) % words.length; rot.textContent = words[wi];
+      rot.animate([{ transform: 'translateY(110%)' }, { transform: 'translateY(0)' }], { duration: 600, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'forwards' });
+      setTimeout(swap, wi === 0 ? 3600 : 2000);
+    };
+  }, 3200);
+
+  // ---- scroll: progress line + demo grows into place
+  const prog = $('#progress'), demo = document.querySelector('.demo');
+  function onScroll() {
+    const h = document.documentElement.scrollHeight - innerHeight;
+    prog.style.transform = `scaleX(${h > 0 ? scrollY / h : 0})`;
+    if (!reduce && innerWidth > 800) {
+      const r = demo.getBoundingClientRect();
+      const t = Math.min(1, Math.max(0, (innerHeight - r.top) / (innerHeight * .9)));
+      demo.style.scale = (.9 + .1 * t).toFixed(4);
+    }
+  }
+  addEventListener('scroll', onScroll, { passive: true }); onScroll();
+
+  // ---- feature previews that follow the cursor
+  const peek = $('#peek');
+  const S = 'fill="none" stroke="#f2f4f3" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"';
+  const art = [
+    // devices
+    `<rect x="34" y="40" width="120" height="78" rx="6" ${S}/><path d="M22 128h144" ${S}/><rect x="166" y="58" width="44" height="80" rx="8" ${S}/><path d="M182 128h12" ${S}/><path d="M60 64l20 18 12-10 30 24" ${S} stroke="#5c5f5e"/>`,
+    // globe + path
+    `<circle cx="120" cy="85" r="50" ${S}/><ellipse cx="120" cy="85" rx="20" ry="50" ${S} stroke="#5c5f5e"/><path d="M70 85h100M78 60h84M78 110h84" ${S} stroke="#5c5f5e"/><circle cx="92" cy="60" r="5" fill="#f2f4f3"/><circle cx="152" cy="112" r="5" fill="#f2f4f3"/><path d="M92 60c30 0 60 20 60 52" ${S} stroke-dasharray="4 5"/>`,
+    // waveform
+    Array.from({length: 23}, (_, i) => { const h = 10 + Math.abs(Math.sin(i * .7) * 50) + (i % 3) * 6; return `<path d="M${32 + i * 8} ${85 - h / 2}v${h}" ${S} stroke-width="3"/>`; }).join(''),
+    // lock
+    `<rect x="82" y="78" width="76" height="58" rx="8" ${S}/><path d="M96 78V62a24 24 0 0 1 48 0v16" ${S}/><circle cx="120" cy="104" r="6" ${S}/><path d="M120 110v10" ${S}/>`,
+    // servers
+    `<rect x="60" y="34" width="120" height="30" rx="5" ${S}/><rect x="60" y="72" width="120" height="30" rx="5" ${S}/><rect x="60" y="110" width="120" height="30" rx="5" ${S} stroke="#5c5f5e"/><circle cx="76" cy="49" r="3" fill="#f2f4f3"/><circle cx="76" cy="87" r="3" fill="#f2f4f3"/><path d="M130 49h34M130 87h34M130 125h34" ${S} stroke="#5c5f5e"/>`,
+    // changed regions
+    Array.from({length: 40}, (_, i) => { const x = 40 + (i % 8) * 20, y = 35 + Math.floor(i / 8) * 20, on = [10,11,18,19,20,27,28].includes(i); return `<rect x="${x}" y="${y}" width="16" height="16" rx="2" ${on ? 'fill="#f2f4f3"' : S + ' stroke="#2b2c2c"'}/>`; }).join(''),
+  ];
+  peek.innerHTML = art.map(a => `<svg viewBox="0 0 240 170">${a}</svg>`).join('');
+  const svgs = peek.querySelectorAll('svg');
+  let px = 0, py = 0, qx = 0, qy = 0, peekOn = false;
+  document.querySelectorAll('.row[data-peek]').forEach(r => {
+    r.addEventListener('pointerenter', () => { peekOn = true; peek.classList.add('on'); svgs.forEach((s, i) => s.classList.toggle('on', i == r.dataset.peek)); });
+    r.addEventListener('pointerleave', () => { peekOn = false; peek.classList.remove('on'); });
+  });
+  addEventListener('pointermove', e => { qx = e.clientX; qy = e.clientY; });
+  (function peekLoop() {
+    px += (qx - px) * .12; py += (qy - py) * .12;
+    peek.style.transform = `translate(${px + 28}px, ${py - 85}px)`;
+    requestAnimationFrame(peekLoop);
+  })();
+
+  // ---- custom cursors
+  const DEFAULT_CURSOR = 'crosshair';
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    const root = document.documentElement;
+    const layer = document.createElement('div'); layer.className = 'cur-layer'; layer.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(layer);
+    const el = (cls, html = '') => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; layer.appendChild(d); return d; };
+    const at = (n, x, y, extra = '') => n.style.transform = `translate(${x}px, ${y}px) ${extra}`;
+    const word = a => {
+      if (a.matches('button')) return a.textContent.trim().split(/\s+/)[0] || 'Click';
+      const h = a.getAttribute('href') || '';
+      if (/releases\/latest\/download|#download/.test(h) || a.classList.contains('btn')) return 'Download';
+      if (/instagram\.com/.test(h)) return 'Instagram';
+      if (/github\.com/.test(h)) return 'GitHub';
+      if (h.startsWith('#')) return 'Go';
+      return 'Open';
+    };
+    const st = { mx: -200, my: -200, rx: -200, ry: -200, link: null, down: false };
+    const ARROW = '<svg viewBox="0 0 16 24" width="20" height="28"><path d="M1 1 L1 19 L5.5 14.8 L8.6 22 L11.6 20.7 L8.6 13.7 L14.6 13.7 Z" fill="#f2f4f3" stroke="#0e0e0e" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+    const STYLES = {
+      crosshair: { name: 'Crosshair', blend: true,
+        init() { this.c = el('k-cross'); this.l = el('k-lbl'); },
+        frame(s) { at(this.c, s.mx, s.my); at(this.l, s.mx + 15, s.my + 13);
+          this.c.classList.toggle('on', !!s.link); this.c.classList.toggle('dn', s.down);
+          this.l.textContent = s.link ? word(s.link) : `${Math.round(s.mx)}, ${Math.round(s.my + scrollY)}`; } },
+      ring: { name: 'Ring', blend: true,
+        init() { this.r = el('k-ring'); this.d = el('k-dot'); },
+        frame(s) { at(this.d, s.mx, s.my); at(this.r, s.rx, s.ry);
+          this.r.classList.toggle('on', !!s.link); this.r.classList.toggle('dn', s.down); this.d.classList.toggle('off', !!s.link); } },
+      arrow: { name: 'Arrow', blend: false,
+        init() { this.a = el('k-arrow', ARROW); this.p = el('k-pill'); },
+        frame(s) { at(this.a, s.mx, s.my); at(this.p, s.mx + 18, s.my + 24);
+          this.a.classList.toggle('dn', s.down); this.p.classList.toggle('on', !!s.link); if (s.link) this.p.textContent = word(s.link); } },
+      blob: { name: 'Blob', blend: true,
+        init() { this.b = el('k-blob'); },
+        frame(s) { at(this.b, s.rx, s.ry); this.b.classList.toggle('on', !!s.link); this.b.classList.toggle('dn', s.down); } },
+      snap: { name: 'Snap', blend: true,
+        init() { this.r = el('k-snap'); this.d = el('k-dot'); this.x = st.mx; this.y = st.my; this.w = 34; this.h = 34; this.k = 17; },
+        frame(s) {
+          let tx = s.mx, ty = s.my, tw = 34, th = 34, tk = 17;
+          if (s.link) {
+            const r = s.link.getBoundingClientRect();
+            tw = r.width + 18; th = r.height + 14; tk = Math.min(th / 2, 16);
+            tx = r.left + r.width / 2 + (s.mx - r.left - r.width / 2) * .1;
+            ty = r.top + r.height / 2 + (s.my - r.top - r.height / 2) * .1;
+          }
+          if (s.down) { tw *= .9; th *= .9; }
+          const f = .2;
+          this.x += (tx - this.x) * f; this.y += (ty - this.y) * f; this.w += (tw - this.w) * f; this.h += (th - this.h) * f; this.k += (tk - this.k) * f;
+          Object.assign(this.r.style, { width: this.w + 'px', height: this.h + 'px', borderRadius: this.k + 'px' });
+          at(this.r, this.x - this.w / 2, this.y - this.h / 2);
+          at(this.d, s.mx, s.my); this.d.classList.toggle('off', !!s.link);
+        } },
+      trail: { name: 'Trail', blend: true,
+        init() { this.p = Array.from({ length: 14 }, (_, i) => {
+            const d = el('k-trail'), z = 10 - i * .55;
+            Object.assign(d.style, { width: z + 'px', height: z + 'px', margin: `${-z / 2}px 0 0 ${-z / 2}px`, opacity: (1 - i / 14).toFixed(2) });
+            return { d, x: st.mx, y: st.my }; }); },
+        frame(s) { let px = s.mx, py = s.my;
+          this.p.forEach((q, i) => { q.x += (px - q.x) * (i ? .45 : 1); q.y += (py - q.y) * (i ? .45 : 1);
+            at(q.d, q.x, q.y, `scale(${s.link ? 1.9 : s.down ? .7 : 1})`); px = q.x; py = q.y; }); } },
+      system: { name: 'System', system: true },
+    };
+    let cur = null;
+    const lab = /^(file:|http:\/\/(localhost|127\.0\.0\.1))/.test(location.href) || /[?&]lab\b/.test(location.search);
+    let labEl = null;
+    function use(name) {
+      if (!STYLES[name]) name = DEFAULT_CURSOR;
+      layer.innerHTML = ''; cur = STYLES[name];
+      root.classList.toggle('cc', !cur.system);
+      layer.style.mixBlendMode = cur.blend ? 'difference' : 'normal';
+      if (cur.init) cur.init();
+      if (lab) { localStorage.setItem('an-cursor', name); labEl.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.c === name)); }
+    }
+    if (lab) {
+      labEl = document.createElement('div'); labEl.className = 'lab';
+      labEl.innerHTML = '<span>Cursor</span>' + Object.entries(STYLES).map(([k, v]) => `<button type="button" data-c="${k}">${v.name}</button>`).join('');
+      labEl.addEventListener('click', e => { const b = e.target.closest('button'); if (b) use(b.dataset.c); });
+      document.body.appendChild(labEl);
+    }
+    use(lab ? (localStorage.getItem('an-cursor') || DEFAULT_CURSOR) : DEFAULT_CURSOR);
+
+    addEventListener('pointermove', e => {
+      st.mx = e.clientX; st.my = e.clientY;
+      st.link = e.target.closest('a, button, summary');
+      root.classList.remove('c-out');
+      root.classList.toggle('c-hide', !!e.target.closest('.desk'));
+    });
+    document.addEventListener('pointerleave', () => root.classList.add('c-out'));
+    addEventListener('pointerdown', () => st.down = true);
+    addEventListener('pointerup', () => st.down = false);
+    (function loop() {
+      const f = reduce ? 1 : .18;
+      st.rx += (st.mx - st.rx) * f; st.ry += (st.my - st.ry) * f;
+      if (cur && cur.frame) cur.frame(st);
+      requestAnimationFrame(loop);
+    })();
+  }
+
+  window.__ok = true;
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }),
+    { threshold: .15, rootMargin: '0px 0px -60px 0px' });
+  document.querySelectorAll('.rv').forEach(el => location.hash === '#shot' ? el.classList.add('in') : io.observe(el));
+})();
+</script>
+</body>
+</html>

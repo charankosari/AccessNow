@@ -25,6 +25,18 @@ so there is nothing to install there. You can also add the page to the home scre
 **Free to use, no account needed, open source (Apache-2.0).** Internet access goes through Cloudflare's free quick tunnel,
 which needs no sign-up and costs nothing.
 
+## Download
+
+**Website:** https://charankosari.github.io/AccessNow/. It picks the right file for your system.
+
+| System | Download |
+|---|---|
+| Windows | [**AccessNow-Setup.exe**](https://github.com/charankosari/AccessNow/releases/latest/download/AccessNow-Setup.exe) (installer) · [portable .exe](https://github.com/charankosari/AccessNow/releases/latest/download/accessnow-windows-x64.exe) |
+| macOS (Apple Silicon + Intel) | [**AccessNow.dmg**](https://github.com/charankosari/AccessNow/releases/latest/download/AccessNow.dmg) |
+| Linux (Ubuntu / Debian / Mint) | [**accessnow-linux-x64.deb**](https://github.com/charankosari/AccessNow/releases/latest/download/accessnow-linux-x64.deb) · [other distributions](https://github.com/charankosari/AccessNow/releases/latest/download/accessnow-linux-x64) |
+
+Download it, open it, and that's all. All versions are on the [Releases page](https://github.com/charankosari/AccessNow/releases).
+
 ## One-command install
 
 Run this on the computer you want to control. It detects the system and installs the right download:
