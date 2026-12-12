@@ -184,6 +184,18 @@ devices then hear what that computer plays: videos, music, calls, notifications.
   Linux needs `parec` (package `pulseaudio-utils`, or `libpulse` on Arch), which the `.deb` installs.
 - No sound is played when you open the viewer on the shared computer itself, because it would echo.
 
+### Talking with the person at the computer (Windows)
+
+Press 🎤 in the viewer's toolbar and speak: your voice comes out of that computer's speakers. To answer, the person
+there presses **Talk** in the AccessNow window, and everyone connected hears them.
+- Both microphones are off until someone turns them on, and go off when the connection ends. The computer's microphone
+  can't be turned on by a click or key sent through AccessNow. (Somebody who controls a computer can still start other
+  programs on it, so only give the password to people you trust.)
+- The viewer needs the `https://` address: browsers block the microphone on `http://` same-Wi-Fi addresses.
+- With several viewers connected, they hear the computer's side but not each other.
+- While a viewer's microphone is on, *Share sound* leaves out the centre channel of films in surround sound.
+- *Settings → Voice call* turns it off: then nobody can talk through the speakers.
+
 *Remember on this device* stores a derived key, not your password, so next time one tap connects.
 
 ## Options
@@ -213,13 +225,15 @@ or `~/.config/accessnow/config.json` (Linux).
 ## Known limits
 
 - Windows: the login screen / UAC prompts (secure desktop) can't be captured or controlled by a normal user
-  process. Run as administrator to control elevated windows. Ctrl+Alt+Del cannot be injected.
+  process. Administrator windows (Task Manager, installers) can be seen but not
+  controlled, unless AccessNow itself runs as administrator; clicking outside such a window, Alt+Tab and Win+D work. Ctrl+Alt+Del cannot be injected.
 - macOS: the login window and FileVault unlock screen can't be shared (AccessNow runs inside your user session).
   Screen capture uses CoreGraphics. A ScreenCaptureKit backend would be faster on 4K/5K Retina screens.
 - Linux: the login screen can't be shared (AccessNow runs inside your user session). If the screen locks while
   you are connected, type your password through the viewer.
 - No file transfer yet. Text copy and paste works (Ctrl+C / Ctrl+V).
-- Sound: one way only (that computer → you). Your microphone is not sent, and neither is that computer's.
+- Sound sharing is one way (that computer → you) and never includes a microphone. Voice calls work when the shared
+  computer runs Windows; not on macOS and Linux yet.
 - Screen capture uses GDI on Windows (about 15–30 fps for 1080p, less on very large monitors).
   DXGI capture is the next performance step.
 
@@ -238,6 +252,7 @@ Releases are built by GitHub Actions when a `v*` tag is pushed.
 | `src/wayland.rs` | Linux Wayland: Remote Desktop portal session, PipeWire video stream, input through the portal |
 | `src/capture.rs` | xcap capture → SIMD resize → dirty-region detection → JPEG (sharp 4:4:4 refresh when idle) |
 | `src/audio.rs` | sound sharing: records the computer's output (WASAPI / ScreenCaptureKit / PulseAudio), ADPCM packets |
+| `src/voice.rs` | voice call: viewer's microphone → speakers, this microphone → viewers (echo removal by Windows) |
 | `src/input.rs` | enigo / Win32 input thread, layout-independent key mapping, clipboard |
 | `src/gui.rs` | egui window: ID, password, status, sessions |
 | `src/power.rs` | keep awake while open, lid-close option (Windows) |

@@ -151,6 +151,8 @@ pub struct App {
     voice: Arc<crate::voice::Voice>,
     /// how many viewers had their microphone on at the last look
     talking: usize,
+    /// when a remote click on Talk was refused
+    talk_refused: Option<Instant>,
     new_pw: String,
     /// (message, is_error, when) shown under the header for a few seconds
     msg: Option<(String, bool, Instant)>,
@@ -207,6 +209,7 @@ pub fn run(cfg: Arc<RwLock<Config>>, ui: Shared, kill: tokio::sync::broadcast::S
                 kill,
                 voice,
                 talking: 0,
+                talk_refused: None,
                 new_pw: String::new(),
                 msg: None,
                 minimize: minimized,
@@ -552,6 +555,7 @@ impl App {
     }
 
     /// Talk with the viewers. Their microphone is heard here; this one is only turned on here.
+    /// Above the scrolling part, so that "your microphone is on" is always in sight.
     fn voice_card(&mut self, ui: &mut egui::Ui, state: &crate::agent::UiState) {
         let mic = self.voice.mic_on();
         let talking = state.talking.len();
@@ -561,30 +565,37 @@ impl App {
         if !crate::voice::SUPPORTED || state.sessions.is_empty() {
             return;
         }
+        let refused = self.talk_refused.is_some_and(|t| t.elapsed() < Duration::from_secs(5));
+        let (txt, col) = match (&state.mic_error, mic) {
+            (Some(e), true) => (format!("Your microphone does not work · {e}"), RED),
+            (_, true) => ("Your microphone is ON · everyone connected hears this room".to_string(), RED),
+            _ if refused => ("The microphone can only be turned on at this computer, not remotely".to_string(), AMBER),
+            _ if talking > 0 => ("They are talking to you · press Talk to answer".to_string(), GREEN),
+            _ => ("Your microphone is off".to_string(), MUTED),
+        };
         card(ui, "Voice call", |ui| {
-            let (txt, col) = match (&state.mic_error, mic) {
-                (Some(e), true) => (format!("Your microphone does not work · {e}"), RED),
-                (_, true) => ("Your microphone is ON · everyone connected hears this room".to_string(), RED),
-                (_, false) if talking > 0 => ("They are talking to you · press Talk to answer".to_string(), GREEN),
-                (_, false) => ("Your microphone is off".to_string(), MUTED),
-            };
-            ui.add(egui::Label::new(RichText::new(txt).color(col).strong()).wrap());
-            if mic && talking > 0 {
-                ui.label(RichText::new("Their microphone is on too: you can talk with each other.").size(12.5).color(MUTED));
-            }
-            ui.add_space(4.0);
-            if mic {
-                if primary_button(ui, "  Stop talking  ", Color32::from_rgb(185, 28, 28)).clicked() {
-                    self.voice.set_mic(false);
-                }
-            } else if primary_button(ui, "  Talk  ", ACCENT).clicked() {
-                // a viewer with remote control must not be able to listen in by clicking here
-                if crate::input::pressed_remotely() {
-                    self.flash("The microphone can only be turned on at this computer, not remotely", true);
-                } else {
-                    self.voice.set_mic(true);
-                }
-            }
+            ui.horizontal(|ui| {
+                let w = ui.available_width() - 96.0;
+                ui.vertical(|ui| {
+                    ui.set_width(w);
+                    ui.add(egui::Label::new(RichText::new(txt).color(col).strong()).wrap());
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if mic {
+                        if primary_button(ui, " Stop ", Color32::from_rgb(185, 28, 28)).clicked() {
+                            self.voice.set_mic(false);
+                        }
+                    } else if primary_button(ui, " Talk ", ACCENT).clicked() {
+                        // a viewer with remote control must not be able to listen in by clicking here
+                        if crate::input::pressed_remotely() {
+                            self.talk_refused = Some(Instant::now());
+                        } else {
+                            self.talk_refused = None;
+                            self.voice.set_mic(true);
+                        }
+                    }
+                });
+            });
         });
         ui.add_space(12.0);
     }
@@ -712,6 +723,7 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(16, 12)))
             .show(ui, |ui| {
+                self.voice_card(ui, &state);
                 egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                     // ---- header
                     ui.horizontal(|ui| {
@@ -748,7 +760,6 @@ impl eframe::App for App {
                     if !setup_done {
                         self.welcome_card(ui);
                     }
-                    self.voice_card(ui, &state);
                     self.access_card(ui, &id, &password);
                     ui.add_space(12.0);
                     self.connect_card(ui, &state, &id);

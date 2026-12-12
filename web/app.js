@@ -230,7 +230,7 @@ function onMessage(m) {
       $('clipDlg').hidden = false;
       if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(m.text || '').then(() => toast('Remote clipboard copied to this device'), () => {});
       break;
-    case 'info': toast(m.message); break;
+    case 'info': toast(m.message, m.ms); break;
     case 'sound':
       S.sound = !!m.on; updateSoundUi();
       toast(S.sound ? 'That computer now shares its sound' : 'That computer stopped sharing its sound', 2500);

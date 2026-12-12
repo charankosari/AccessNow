@@ -447,6 +447,8 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
         tokio::spawn(async move {
             let mut last_on = None;
             let mut last_mic = false;
+            let mut last_blocked = crate::input::ADMIN_BLOCKED.load(Ordering::Relaxed);
+            let mut blocked_told: Option<Instant> = None;
             let mut told = false;
             let mut recording: Option<crate::audio::Capture> = None;
             loop {
@@ -455,6 +457,14 @@ async fn session(ctx: Arc<Ctx>, info: Value) -> Result<(), String> {
                     && out_tx.send(text(json!({"type":"sound","on":on}))).await.is_err()
                 {
                     break;
+                }
+                let blocked = crate::input::ADMIN_BLOCKED.load(Ordering::Relaxed);
+                if blocked != std::mem::replace(&mut last_blocked, blocked)
+                    && blocked_told.is_none_or(|t| t.elapsed() > Duration::from_secs(5))
+                {
+                    blocked_told = Some(Instant::now());
+                    let m = "Windows doesn't let AccessNow control administrator windows (like Task Manager). Everything else works: click outside it, or press Keys → Show desktop";
+                    out_tx.send(text(json!({"type":"info","message":m,"ms":7000}))).await.ok();
                 }
                 // the person at this computer turned their microphone on or off
                 let mic = voice.mic_on();

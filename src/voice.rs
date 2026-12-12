@@ -10,7 +10,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
@@ -184,14 +184,16 @@ impl Voice {
 
 fn send_mic(stop: &AtomicBool, ui: &Shared, listeners: &Listeners) {
     let mut enc = Encoder::default();
-    let mut failed = false;
+    let mut checked: Option<Instant> = None;
     loop {
         let r = system::record(stop, &mut |pcm| {
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            if std::mem::take(&mut failed) {
-                ui.lock().unwrap().mic_error = None;
+            // it records silence without saying why
+            if checked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
+                checked = Some(Instant::now());
+                ui.lock().unwrap().mic_error = system::mic_muted().then(|| "it is muted in Windows".to_string());
             }
             enc.push(pcm, |p| {
                 for (_, out) in listeners.lock().unwrap().iter() {
@@ -208,7 +210,7 @@ fn send_mic(stop: &AtomicBool, ui: &Shared, listeners: &Listeners) {
         if let Err(e) = r {
             warn!("voice: microphone: {e}");
             ui.lock().unwrap().mic_error = Some(e);
-            failed = true;
+            checked = None;
             std::thread::sleep(Duration::from_secs(1));
         }
     }
@@ -222,7 +224,6 @@ mod system {
     use std::collections::VecDeque;
     use std::mem::ManuallyDrop;
     use std::sync::mpsc::RecvTimeoutError;
-    use std::time::Instant;
     use windows::core::{implement, Interface, Result as WinResult, GUID};
     use windows::Win32::Foundation::PROPERTYKEY;
     use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
@@ -277,6 +278,14 @@ mod system {
             })
         })
         .unwrap_or(Some("not available"))
+    }
+
+    pub fn mic_muted() -> bool {
+        with_com(|| unsafe {
+            let v: IAudioEndpointVolume = default_device(eCapture)?.0.Activate(CLSCTX_ALL, None)?;
+            Ok(v.GetMute()?.as_bool())
+        })
+        .unwrap_or(false)
     }
 
     /// 16 kHz mono on a device; Windows converts.
@@ -521,6 +530,9 @@ mod system {
 
     pub fn speakers_silent() -> Option<&'static str> {
         None
+    }
+    pub fn mic_muted() -> bool {
+        false
     }
     pub fn play(_: &Receiver<Vec<i16>>) -> Result<(), String> {
         Err(WHY.into())

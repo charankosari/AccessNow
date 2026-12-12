@@ -2,7 +2,7 @@
 //! (the OS input APIs are happiest when used from a single thread).
 use enigo::{Axis, Button, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 use tokio::sync::oneshot;
@@ -80,6 +80,106 @@ pub fn pressed_remotely() -> bool {
     at != 0 && clock_ms() - at < 2000
 }
 
+/// Counts the clicks and keys that Windows did not let through to an administrator's window,
+/// so that the viewers can be told.
+pub static ADMIN_BLOCKED: AtomicU64 = AtomicU64::new(0);
+
+/// Windows lets a normal program neither click nor type in an administrator's window (Task
+/// Manager, installers…). Worse, while such a window is in front, all its input is ignored, also
+/// outside that window: the remote mouse seems dead. Another window may be put in front, though,
+/// and then the rest works again.
+#[cfg(windows)]
+mod admin {
+    use super::*;
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, POINT};
+    use windows_sys::Win32::Security::{
+        GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TokenIntegrityLevel, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcessId, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+    /// 0x2000 = normal, 0x3000 = administrator. None if Windows won't say (then it is above us).
+    fn level(pid: u32) -> Option<u32> {
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return None;
+            }
+            let mut token = std::ptr::null_mut();
+            let opened = OpenProcessToken(process, TOKEN_QUERY, &mut token) != 0;
+            CloseHandle(process);
+            if !opened {
+                return None;
+            }
+            let mut room = [0u64; 16];
+            let mut len = 0;
+            let got = GetTokenInformation(token, TokenIntegrityLevel, room.as_mut_ptr().cast(), size_of_val(&room) as u32, &mut len) != 0;
+            CloseHandle(token);
+            if !got {
+                return None;
+            }
+            let sid = (*room.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid;
+            Some(*GetSidSubAuthority(sid, (*GetSidSubAuthorityCount(sid)).saturating_sub(1) as u32))
+        }
+    }
+
+    fn above_us(window: HWND) -> bool {
+        unsafe {
+            let mut pid = 0;
+            GetWindowThreadProcessId(window, &mut pid);
+            pid != 0 && level(pid).is_none_or(|l| level(GetCurrentProcessId()).is_some_and(|own| l > own))
+        }
+    }
+
+    /// All our input is ignored at the moment.
+    fn stuck() -> bool {
+        unsafe {
+            let front = GetForegroundWindow();
+            !front.is_null() && above_us(front)
+        }
+    }
+
+    fn bring_front(window: HWND) -> bool {
+        unsafe { SetForegroundWindow(window) };
+        // it takes a moment
+        for _ in 0..20 {
+            if !stuck() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    /// Before a command is carried out: makes it possible if it can be. False = it can't work.
+    /// `at` is where the viewer's pointer is (the real one does not move while we are stuck).
+    pub fn prepare(cmd: &Cmd, at: Option<(i32, i32)>) -> bool {
+        match cmd {
+            Cmd::Button(_, true) | Cmd::Scroll(..) => {
+                let Some((x, y)) = at else { return true };
+                let target = unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) };
+                if !target.is_null() && above_us(target) {
+                    return false;
+                }
+                if stuck() {
+                    let free = (!target.is_null() && bring_front(target)) || bring_front(unsafe { GetShellWindow() });
+                    unsafe { SetCursorPos(x, y) };
+                    return free;
+                }
+                true
+            }
+            // Alt+Tab, Win+D…: the way out when the window covers the whole screen
+            Cmd::Key(code, _, true) if code.starts_with("Alt") || code.starts_with("Meta") => {
+                !stuck() || bring_front(unsafe { GetShellWindow() })
+            }
+            Cmd::Key(_, _, true) | Cmd::Text(_) => !stuck(),
+            _ => true,
+        }
+    }
+}
+
 pub fn spawn() -> InputHandle {
     let (tx, rx) = mpsc::channel::<Cmd>();
     let cursor = Arc::new(AtomicI64::new(i64::MIN));
@@ -118,6 +218,8 @@ fn run(rx: mpsc::Receiver<Cmd>, cursor: Arc<AtomicI64>) {
     #[cfg(target_os = "linux")]
     let mut wl_held = crate::wayland::Held::default();
     let mut pending: Option<Cmd> = None;
+    #[cfg(windows)]
+    let mut pointer: Option<(i32, i32)> = None;
     loop {
         let cmd = match pending.take().map(Ok).unwrap_or_else(|| rx.recv_timeout(Duration::from_millis(25))) {
             Ok(c) => Some(c),
@@ -153,6 +255,16 @@ fn run(rx: mpsc::Receiver<Cmd>, cursor: Arc<AtomicI64>) {
         if let Some(cmd) = cmd {
             if matches!(cmd, Cmd::Button(..) | Cmd::Key(..) | Cmd::Text(_)) {
                 REMOTE_PRESS.store(clock_ms(), Ordering::SeqCst);
+            }
+            #[cfg(windows)]
+            {
+                if let Cmd::Move(x, y) = cmd {
+                    pointer = Some((x, y));
+                }
+                if !admin::prepare(&cmd, pointer) {
+                    ADMIN_BLOCKED.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
             }
             match cmd {
                 Cmd::ClipGet(reply) => {
