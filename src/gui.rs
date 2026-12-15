@@ -412,7 +412,7 @@ impl App {
                 ui.add_space(6.0);
                 setting_row(ui, "Share on the internet", "Connect from anywhere · free Cloudflare tunnel, no account", MUTED, &mut self.setup.0);
                 setting_row(ui, START_LABEL, "Always reachable after a restart", MUTED, &mut self.setup.1);
-                setting_row(ui, "Keep this computer awake", "No sleep while AccessNow is open", MUTED, &mut self.setup.2);
+                setting_row(ui, "Keep this computer awake", "No sleep, and the screen stays on and unlocked, while AccessNow is open", MUTED, &mut self.setup.2);
                 ui.add_space(6.0);
                 if primary_button(ui, "  Finish setup  ", ACCENT).clicked() {
                     if self.setup.1 && !self.autostart {
@@ -688,10 +688,19 @@ impl App {
             ui.separator();
 
             let mut awake = self.cfg.read().unwrap().keep_awake;
-            if setting_row(ui, "Keep this computer awake", "No sleep while AccessNow is open; the screen stays on while someone watches", MUTED, &mut awake) {
+            if setting_row(ui, "Keep this computer awake", "No sleep while AccessNow is open", MUTED, &mut awake) {
                 let mut c = self.cfg.write().unwrap();
                 c.keep_awake = awake;
                 c.save();
+            }
+            if awake {
+                ui.separator();
+                let mut screen_on = self.cfg.read().unwrap().screen_on;
+                if setting_row(ui, "Keep the screen on and unlocked", "Off: the screen may turn off and lock while nobody is connected", MUTED, &mut screen_on) {
+                    let mut c = self.cfg.write().unwrap();
+                    c.screen_on = screen_on;
+                    c.save();
+                }
             }
 
             #[cfg(windows)]

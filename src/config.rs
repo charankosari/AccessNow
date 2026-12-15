@@ -43,6 +43,10 @@ pub struct Config {
     /// Stop the computer from going to sleep while AccessNow is open.
     #[serde(default = "yes")]
     pub keep_awake: bool,
+    /// With `keep_awake`: also keep the screen on when nobody is connected, so the computer
+    /// doesn't lock itself and the next viewer doesn't land on a lock screen.
+    #[serde(default = "yes")]
+    pub screen_on: bool,
     /// The first-start setup screen has been completed.
     #[serde(default)]
     pub setup_done: bool,
@@ -139,6 +143,7 @@ impl Config {
                 tunnel_token: String::new(),
                 public_url: String::new(),
                 keep_awake: true,
+                screen_on: true,
                 setup_done: false,
                 path: PathBuf::new(),
             });

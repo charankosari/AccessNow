@@ -61,6 +61,12 @@ struct Cli {
     /// Keep the computer awake while AccessNow is open (saved, default)
     #[arg(long)]
     keep_awake: bool,
+    /// Let the screen turn off (and lock) while nobody is connected (saved)
+    #[arg(long)]
+    allow_screen_off: bool,
+    /// Keep the screen on and unlocked while AccessNow is open (saved, default)
+    #[arg(long, conflicts_with = "allow_screen_off")]
+    screen_on: bool,
     /// Shared key the relay requires from agents
     #[arg(long, env = "ACCESSNOW_RELAY_KEY", default_value = "")]
     relay_key: String,
@@ -206,6 +212,8 @@ fn run_agent(cli: Cli) {
     if cli.no_tunnel { cfg.tunnel = false; }
     if cli.allow_sleep { cfg.keep_awake = false; }
     if cli.keep_awake { cfg.keep_awake = true; }
+    if cli.allow_screen_off { cfg.screen_on = false; }
+    if cli.screen_on { cfg.keep_awake = true; cfg.screen_on = true; }
     if cli.configure_only { cfg.setup_done = true; }
     cfg.save();
     if cli.configure_only {
@@ -293,7 +301,7 @@ fn run_agent(cli: Cli) {
         });
     }
 
-    // keep the computer awake while the app is open (and the screen on while someone is watching)
+    // keep the computer awake while the app is open (and the screen on, see `screen_on`)
     power::spawn_keep_awake(cfg.clone(), ui.clone());
 
     if !cli.headless && has_display() {

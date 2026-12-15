@@ -101,8 +101,10 @@ is managed by Cloudflare (free plan).
    These settings are saved, so autostart (`--install`) brings the same address back after every reboot.
 
 ### Staying reachable / stopping
-- While AccessNow is open the computer does not go to sleep (and the screen stays on while someone watches).
-  Turn it off in the window or with `--allow-sleep`. Optional: *Keep working when the lid is closed (while plugged in)*.
+- While AccessNow is open the computer does not go to sleep, and the screen stays on so it doesn't lock itself.
+  Anyone near the computer can use it, so turn off *Keep the screen on and unlocked* (or use `--allow-screen-off`)
+  in shared places: the screen then stays on only while someone is connected. Locking it yourself (Win+L) still works,
+  and so do lock rules set by a company. Turn off both with *Keep this computer awake* or `--allow-sleep`. Optional: *Keep working when the lid is closed (while plugged in)*.
 - **Closing the window stops everything**: viewers are disconnected and the internet address goes offline.
 
 ### Your own relay (permanent address, many computers)
@@ -215,6 +217,7 @@ there presses **Talk** in the AccessNow window, and everyone connected hears the
 ```
 accessnow [--relay URL|local] [--port 8080] [--tunnel | --no-tunnel] [--relay-key KEY]
           [--tunnel-token TOKEN --public-url https://remote.example.com] [--allow-sleep | --keep-awake]
+          [--allow-screen-off | --screen-on]
           [--password PW | --new-password] [--name NAME] [--view-only | --allow-control]
           [--share-sound | --no-sound]
           [--headless] [--minimized] [--show] [--install | --uninstall] [--config FILE]

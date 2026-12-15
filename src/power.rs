@@ -1,5 +1,5 @@
-//! Keep the computer reachable: no sleep while AccessNow is open, screen kept
-//! on while someone is watching (Windows: SetThreadExecutionState, macOS: caffeinate,
+//! Keep the computer reachable: no sleep while AccessNow is open, screen kept on (so it
+//! doesn't lock itself) all that time or, if chosen, only while someone is watching (Windows: SetThreadExecutionState, macOS: caffeinate,
 //! Linux: systemd-inhibit + the desktop's screen saver inhibit), and (Windows, optional) keep working when the
 //! laptop lid is closed on mains power.
 use std::sync::{Arc, RwLock};
@@ -23,9 +23,12 @@ pub fn spawn_keep_awake(cfg: Arc<RwLock<Config>>, ui: Shared) {
             #[cfg(target_os = "linux")]
             let mut screen: Option<(ashpd::zbus::Connection, u32)> = None;
             loop {
-                let awake = cfg.read().unwrap().keep_awake;
+                let (awake, screen_on) = {
+                    let c = cfg.read().unwrap();
+                    (c.keep_awake, c.screen_on)
+                };
                 let watching = !ui.lock().unwrap().sessions.is_empty();
-                let want = (awake, awake && watching);
+                let want = (awake, awake && (screen_on || watching));
                 if applied != Some(want) {
                     applied = Some(want);
                     #[cfg(windows)]
@@ -37,7 +40,7 @@ pub fn spawn_keep_awake(cfg: Arc<RwLock<Config>>, ui: Shared) {
                         SetThreadExecutionState(f);
                     }
                     // macOS: `caffeinate -w <pid>` ends together with this process. -i keeps the Mac
-                    // from idle-sleeping, -d also keeps the screen on (only while someone watches).
+                    // from idle-sleeping, -d also keeps the screen on.
                     #[cfg(target_os = "macos")]
                     {
                         if inhibit.is_some() && (!want.0 || inhibit_screen != want.1) {
@@ -74,13 +77,14 @@ pub fn spawn_keep_awake(cfg: Arc<RwLock<Config>>, ui: Shared) {
                                 let _ = c.wait();
                             }
                         }
-                        // GNOME / KDE decide on screen blanking themselves (not through logind):
-                        // ask the desktop's screen saver to stay off while someone watches.
-                        #[cfg(target_os = "linux")]
-                        screen_inhibit(want.1, &mut screen);
                     }
                     tracing::info!("keep awake: {} (screen on: {})", want.0, want.1);
                 }
+                // GNOME / KDE decide on screen blanking themselves (not through logind): ask the
+                // desktop's screen saver to stay off. Outside the block above so that it is tried
+                // again when the desktop isn't ready yet (started at login).
+                #[cfg(target_os = "linux")]
+                screen_inhibit(want.1, &mut screen);
                 std::thread::sleep(Duration::from_secs(3));
             }
         })
@@ -103,13 +107,13 @@ fn screen_inhibit(on: bool, held: &mut Option<(ashpd::zbus::Connection, u32)>) {
     }
     let r = pollster::block_on(async {
         let c = zbus::Connection::session().await?;
-        let m = c.call_method(Some(NAME), PATH, Some(NAME), "Inhibit", &("AccessNow", "Someone is connected")).await?;
+        let m = c.call_method(Some(NAME), PATH, Some(NAME), "Inhibit", &("AccessNow", "Remote access is on")).await?;
         let cookie: u32 = m.body().deserialize()?;
         Ok::<_, zbus::Error>((c, cookie))
     });
     match r {
         Ok(x) => *held = Some(x),
-        Err(e) => tracing::info!("could not keep the screen on: {e}"),
+        Err(e) => tracing::debug!("could not keep the screen on: {e}"),
     }
 }
 

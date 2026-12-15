@@ -45,7 +45,7 @@ FinishedLabel=AccessNow is installed.%n%nOpen it, then press QR next to "Interne
 [Tasks]
 Name: "internet"; Description: "Share on the internet, so I can connect from anywhere (free Cloudflare tunnel – no account, no cost)"
 Name: "autostart"; Description: "Start AccessNow automatically when I log in to Windows"
-Name: "awake"; Description: "Keep this computer awake while AccessNow is open"
+Name: "awake"; Description: "Keep this computer awake and unlocked while AccessNow is open"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
