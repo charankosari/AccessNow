@@ -57,7 +57,7 @@ With curl, add the option like this: `curl -fsSL …/accessnow.sh | sh -s -- --l
   line tools on a Mac (click **Install** when macOS asks), or the compiler and libraries on Linux through
   apt/dnf/pacman/zypper (asks for your password). The first build takes a few minutes.
 
-AccessNow opens afterwards. On Linux and macOS, the **Welcome** card asks about internet sharing, start at login
+AccessNow opens afterwards. On Linux and macOS, the **Set up this computer** screen asks about internet sharing, start at login
 and keep awake. The Windows install uses the setup's defaults (all three on).
 
 ## Quick start (for everyone)
@@ -69,22 +69,22 @@ and keep awake. The Windows install uses the setup's defaults (all three on).
      start at login, keep the computer awake, desktop shortcut.
    - No admin rights are needed. Uninstall it from **Settings → Apps → AccessNow**.
    - When AccessNow opens, Windows Firewall may ask about network access. Click **Allow**.
-   - Prefer no installer? Download `accessnow-windows-x64.exe` instead and double-click it. A **Welcome** card in the
-     window then sets up the same things with one click. On Linux, use `accessnow-linux-x64` the same way.
-3. On your phone or another laptop, press **QR** next to *Internet* (or *Same Wi-Fi*) in the window and scan it,
+   - Prefer no installer? Download `accessnow-windows-x64.exe` instead and double-click it. A **Set up this computer**
+     screen then sets up the same things with one click. On Linux, use `accessnow-linux-x64` the same way.
+3. On your phone or another laptop, scan the QR code in the window (choose *Anywhere* or *Same Wi-Fi* above it),
    then enter the **ID** and **password** shown in the window. You're in.
    - If port 8080 is blocked (for example by a VPN), the app picks the next free port and shows it.
 
-Everything can be changed later in the window: **Share on the internet ON/OFF**, **Start with Windows**,
-**Allow remote control**, **Keep awake**. From the command line, `accessnow.exe --install` does the same as
+Everything can be changed later in the **Settings** tab: **Share on the internet**, **Start with Windows**,
+**Allow remote control**, **Keep this computer awake**. From the command line, `accessnow.exe --install` does the same as
 *Start with Windows*.
 
 ### From anywhere on the internet (no server needed)
 
-Press **Share on the internet: ON / OFF** in the window (or start once with `accessnow.exe --tunnel`).
+Turn on **Share on the internet** in the **Settings** tab (or start once with `accessnow.exe --tunnel`).
 The switch works instantly and is remembered. When it is OFF, no tunnel process runs and only the same Wi-Fi works.
 This uses Cloudflare's free *quick tunnel*: no account, no sign-up, no card, no charges and no time limit.
-This creates a free `https://<random>.trycloudflare.com` address (shown in the window as *Internet*).
+This creates a free `https://<random>.trycloudflare.com` address (shown in the window under *Anywhere*).
 It downloads Cloudflare's `cloudflared` the first time. Open that address from anywhere.
 The address changes every time the app restarts. For a permanent address, use your own relay (below).
 
@@ -157,7 +157,7 @@ Works on Ubuntu 22.04+, Debian 12+, Fedora 38+, Linux Mint, Pop!_OS and similar,
 1. Download **`accessnow-linux-x64.deb`** from the **Releases** page and double-click it (or run
    `sudo apt install ./accessnow-linux-x64.deb`). AccessNow then appears in the app menu.
    - Other distributions: download `accessnow-linux-x64`, then `chmod +x accessnow-linux-x64 && ./accessnow-linux-x64`.
-     The **Welcome** card (or `--install`) adds it to the app menu and starts it at login.
+     The **Set up this computer** screen (or `--install`) adds it to the app menu and starts it at login.
 2. Open AccessNow. On **Wayland** (the default on Ubuntu, Fedora and Debian) your desktop asks once whether
    AccessNow may share the screen and control the mouse and keyboard. Pick the screen(s), allow remote
    interaction and press **Share**. Tick **Remember** if it is offered (GNOME 46+, KDE Plasma 6), so you are
@@ -231,7 +231,7 @@ or `~/.config/accessnow/config.json` (Linux).
 - **The password never crosses the network.** The computer sends a random challenge and the viewer answers
   with HMAC-SHA256 over a key derived from the password. The relay cannot learn the password.
 - After 5 wrong passwords, logins are locked with exponential back-off.
-- The window always shows who is connected. You can **Disconnect everyone** or switch to **view only**.
+- The window always shows who is connected. You can **Disconnect** everyone, or turn off **Allow remote control** so they can only watch.
 - With `--relay-key`, strangers cannot register their machines on your relay.
 - Video is not end-to-end encrypted beyond the transport. **Use HTTPS** (the `--tunnel` option or your relay behind TLS)
   whenever you go over the internet. Plain `http://` is fine only on your own Wi-Fi.
