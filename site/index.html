@@ -142,20 +142,77 @@ section.block { padding-top: 150px; }
 
 /* connect */
 .connect { display: grid; grid-template-columns: 1fr 2fr; gap: 40px; align-items: start; }
-.appcard { border: 1px solid var(--g4); border-radius: 18px; background: var(--g6); padding: 26px; position: sticky; top: 110px; }
-.appcard .lbl { font: 11.5px var(--mono); color: var(--g3); text-transform: uppercase; letter-spacing: .08em; }
-.appcard .id { font: 500 clamp(30px, 3.2vw, 40px)/1.1 var(--mono); letter-spacing: -.02em; margin: 6px 0 22px; }
-.appcard .pw { font: 500 22px var(--mono); margin: 6px 0 24px; letter-spacing: .02em; }
-.appcard .qrrow { display: flex; gap: 18px; align-items: center; border-top: 1px solid var(--g4); padding-top: 22px; }
-.appcard canvas { width: 104px; height: 104px; border-radius: 8px; background: var(--paper); padding: 8px; image-rendering: pixelated; flex: none; }
-.appcard .qrrow p { margin: 0; color: var(--g2); font-size: 14px; }
+/* a copy of the app window: tabs, switches and Show work */
+.aw { border: 1px solid var(--g4); border-radius: 16px; background: var(--ink); position: sticky; top: 100px; overflow: hidden; box-shadow: 0 50px 100px -50px #000; }
+.aw-bar { height: 36px; display: flex; align-items: center; gap: 7px; padding: 0 14px; border-bottom: 1px solid var(--g4); background: var(--g6); }
+.aw-bar i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--g3); }
+.aw-bar span { margin-left: 8px; font: 11.5px var(--mono); color: var(--g3); }
+.aw-body { padding: 16px; min-height: 548px; }
+.aw-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.aw-head img { height: 18px; display: block; }
+.aw-st { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--g1); }
+.aw-st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #4ac97e; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 4px; border: 1px solid var(--g4); border-radius: 10px; background: #0b0b0b; margin-bottom: 12px; }
+.seg button { font: 600 13.5px var(--sans); color: var(--g2); background: none; border: 0; border-radius: 7px; height: 30px; cursor: pointer; transition: color .2s, background .2s; }
+.seg button:hover { color: var(--paper); }
+.seg button.on { background: #282929; color: var(--paper); }
+.aw-card { border: 1px solid var(--g4); border-radius: 12px; background: #171818; padding: 14px; margin-bottom: 12px; }
+.aw-card h4 { font-size: 14.5px; font-weight: 600; margin: 0 0 10px; letter-spacing: -.01em; }
+.aw-card .seg { margin-bottom: 12px; }
+.aw-qr { display: flex; gap: 14px; align-items: flex-start; }
+.aw-qr canvas { width: 116px; height: 116px; border-radius: 8px; background: var(--paper); padding: 7px; image-rendering: pixelated; flex: none; }
+.aw-qr b { display: block; font-weight: 600; font-size: 13.5px; }
+.aw-qr small { display: block; color: var(--g2); font-size: 12px; margin: 2px 0 6px; }
+.aw-qr code { display: block; font: 11.5px/1.45 var(--mono); color: var(--paper); word-break: break-all; min-height: 34px; }
+.aw .b { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 7px; background: #282929; color: var(--paper); font: 12.5px var(--sans); border: 0; }
+button.b { cursor: pointer; } button.b:hover { background: #363838; }
+.aw-btns { display: flex; gap: 6px; margin-top: 8px; }
+.aw-kv { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.aw-kv small { color: var(--g2); font-size: 12px; }
+.aw-kv .id { font: 500 24px/1.2 var(--mono); letter-spacing: -.01em; }
+.aw-kv .pw { font: 500 18px/1.4 var(--mono); }
+.aw-kv > span { display: flex; gap: 6px; }
+.aw hr { border: 0; border-top: 1px solid var(--g4); margin: 10px 0; }
+.aw-u { font-size: 12px; color: var(--g2); text-decoration: underline; text-underline-offset: 3px; margin-top: 8px; display: inline-block; }
+.aw-row { display: flex; align-items: center; gap: 14px; width: 100%; padding: 9px 0; border: 0; border-bottom: 1px solid var(--g4); background: none; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.aw-row:last-child { border-bottom: 0; }
+.aw-row > span { flex: 1; font-size: 13.5px; }
+.aw-row small { display: block; color: var(--g2); font-size: 11.5px; line-height: 1.4; }
+.aw-sw { width: 36px; height: 20px; border-radius: 10px; background: #424443; position: relative; flex: none; transition: background .25s; }
+.aw-sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--paper); transition: transform .3s var(--ease), background .25s; }
+.aw-row[aria-checked="true"] .aw-sw { background: var(--paper); }
+.aw-row[aria-checked="true"] .aw-sw::after { transform: translateX(16px); background: var(--ink); }
+.aw-row:hover .aw-sw { box-shadow: 0 0 0 3px #ffffff14; }
+.aw-note { font-size: 12px; color: var(--g2); margin: 2px 2px 0; }
+.aw-hint { font: 12px var(--mono); color: var(--g2); margin-top: 14px; text-transform: uppercase; letter-spacing: .06em; }
+.seg button:focus-visible, .aw-row:focus-visible, button.b:focus-visible, .faq summary:focus-visible { outline: 1.5px solid var(--paper); outline-offset: 2px; }
 .steps { list-style: none; margin: 0; padding: 0; }
 .steps li { display: grid; grid-template-columns: 120px 1fr; gap: 20px; padding: 34px 0; border-bottom: 1px solid var(--g4); }
 .steps li:first-child { padding-top: 0; }
 .steps .n { font: 500 15px var(--mono); color: var(--g3); padding-top: 10px; }
 .steps h3 { font-size: clamp(26px, 2.8vw, 38px); line-height: 1.08; letter-spacing: -0.035em; font-weight: 600; margin: 0 0 10px; }
 .steps p { margin: 0; color: var(--g2); font-size: 17px; max-width: 520px; }
-@media (max-width: 900px) { .connect { grid-template-columns: 1fr; } .appcard { position: static; max-width: 420px; } .steps li { grid-template-columns: 56px 1fr; } }
+@media (max-width: 900px) { .connect { grid-template-columns: 1fr; } .aw-wrap { max-width: 440px; } .aw { position: static; } .steps li { grid-template-columns: 56px 1fr; } }
+@media (max-width: 1100px) and (min-width: 901px) { .connect { grid-template-columns: 1.1fr 1.6fr; } }
+
+/* questions */
+.faq { border-top: 1px solid var(--g4); }
+.faq details { border-bottom: 1px solid var(--g4); }
+.faq summary { list-style: none; display: grid; grid-template-columns: 120px 1fr 40px; gap: 20px; align-items: center; padding: 28px 0; cursor: pointer; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary .n { font: 14px var(--mono); color: var(--g3); }
+.faq summary h3 { font-size: clamp(22px, 2.6vw, 34px); line-height: 1.1; letter-spacing: -0.035em; font-weight: 600; margin: 0; color: var(--g1); transition: color .25s; }
+.faq summary:hover h3, .faq details[open] h3 { color: var(--paper); }
+.faq summary i { justify-self: end; width: 22px; height: 22px; position: relative; }
+.faq summary i::before, .faq summary i::after { content: ""; position: absolute; left: 0; right: 0; top: 10.5px; height: 1.4px; background: var(--g2); transition: transform .45s var(--ease), background .25s; }
+.faq summary i::after { transform: rotate(90deg); }
+.faq details[open] summary i::after { transform: rotate(0); }
+.faq summary:hover i::before, .faq summary:hover i::after { background: var(--paper); }
+.faq .a { display: grid; grid-template-columns: 120px 1fr 40px; gap: 20px; padding: 0 0 30px; }
+.faq .a p { grid-column: 2; margin: 0; color: var(--g2); font-size: 17px; max-width: 680px; }
+.faq .a p a { color: var(--paper); border-bottom: 1px solid var(--g3); }
+.faq .a p b { color: var(--paper); font-weight: 500; }
+@media (max-width: 800px) { .faq summary, .faq .a { grid-template-columns: 44px 1fr 24px; gap: 12px; } }
 
 /* feature rows */
 .rows { border-top: 1px solid var(--g4); }
@@ -334,6 +391,7 @@ html.cc input, html.cc textarea { cursor: text !important; }
     <div class="links">
       <a href="#how">How it works</a>
       <a href="#features">Features</a>
+      <a href="#faq">FAQ</a>
       <a href="https://github.com/charankosari/AccessNow">GitHub</a>
       <a class="pill" href="#download">Download</a>
     </div>
@@ -415,17 +473,53 @@ html.cc input, html.cc textarea { cursor: text !important; }
   <section class="block wrap" id="how">
     <div class="sec-head rv"><div class="tag">01 — How it works</div><h2>Connected in a minute. <span class="soft">No sign-up, no router settings.</span></h2></div>
     <div class="connect">
-      <div class="appcard rv">
-        <div class="lbl">This computer's ID</div>
-        <div class="id">482 913 057</div>
-        <div class="lbl">Password</div>
-        <div class="pw">k7m2·x9qa</div>
-        <div class="qrrow"><canvas id="qr" width="25" height="25"></canvas><p>Scan with your phone's camera to open the viewer instantly.</p></div>
+      <div class="aw-wrap rv">
+        <div class="aw" role="group" aria-label="The AccessNow window (try it)">
+          <div class="aw-bar"><i></i><i></i><i></i><span>AccessNow</span></div>
+          <div class="aw-body">
+            <div class="aw-head"><img src="logo.png" alt="AccessNow"><span class="aw-st">Ready</span></div>
+            <div class="seg" id="awTabs"><button type="button" class="on" data-tab="c">Connect</button><button type="button" data-tab="s">Settings</button></div>
+            <div data-pane="c">
+              <div class="aw-card">
+                <h4>Connect from another device</h4>
+                <div class="seg" id="awWhere"><button type="button" class="on" data-where="any">Anywhere</button><button type="button" data-where="lan">Same Wi-Fi</button></div>
+                <div class="aw-qr">
+                  <canvas id="qr" width="25" height="25" aria-label="QR code"></canvas>
+                  <div><b>Scan with your phone</b><small>or open this in any browser:</small><code id="awUrl">https://your-pc.trycloudflare.com</code>
+                    <div class="aw-btns"><span class="b">Copy link</span><span class="b">Open</span></div></div>
+                </div>
+              </div>
+              <div class="aw-card">
+                <h4>Then enter the ID and password</h4>
+                <div class="aw-kv"><div><small>ID</small><div class="id">482 913 057</div></div><span><span class="b">Copy</span></span></div>
+                <hr>
+                <div class="aw-kv"><div><small>Password</small><div class="pw" id="awPw">•••••••••</div></div><span><button type="button" class="b" id="awShow">Show</button><span class="b">Copy</span></span></div>
+                <span class="aw-u">Change password</span>
+              </div>
+              <p class="aw-note">Closing this window stops sharing.</p>
+            </div>
+            <div data-pane="s" hidden>
+              <div class="aw-card">
+                <h4>What viewers can do</h4>
+                <button type="button" class="aw-row" role="switch" aria-checked="true"><span>Allow remote control<small>They can use the mouse and keyboard</small></span><i class="aw-sw"></i></button>
+                <button type="button" class="aw-row" role="switch" aria-checked="true"><span>Share clipboard<small>Copy on one device, paste on the other</small></span><i class="aw-sw"></i></button>
+                <button type="button" class="aw-row" role="switch" aria-checked="false"><span>Share sound<small>They hear what this computer plays</small></span><i class="aw-sw"></i></button>
+              </div>
+              <div class="aw-card">
+                <h4>Staying reachable</h4>
+                <button type="button" class="aw-row" role="switch" aria-checked="true"><span>Share on the internet<small>Connect from anywhere, not only this Wi-Fi</small></span><i class="aw-sw"></i></button>
+                <button type="button" class="aw-row" role="switch" aria-checked="true"><span>Start with the computer<small>Opens minimized when you log in</small></span><i class="aw-sw"></i></button>
+                <button type="button" class="aw-row" role="switch" aria-checked="true"><span>Keep this computer awake<small>No sleep while AccessNow is open</small></span><i class="aw-sw"></i></button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="aw-hint">↑ The real window. Try the tabs.</div>
       </div>
       <ol class="steps">
-        <li class="rv"><div class="n">01</div><div><h3>Install and open it</h3><p>Download AccessNow for your computer and open it. The window shows an ID, a password and a QR code.</p></div></li>
-        <li class="rv"><div class="n">02</div><div><h3>Scan the code</h3><p>Point your phone's camera at the QR code, or type the address it shows into any browser on any device.</p></div></li>
-        <li class="rv"><div class="n">03</div><div><h3>Enter the password</h3><p>Your desktop appears. Tap, drag, type and scroll as if you were sitting in front of it.</p></div></li>
+        <li class="rv"><div class="n">01</div><div><h3>Install and open it</h3><p>Download AccessNow for your computer and open it. The window shows a QR code, an ID and a password.</p></div></li>
+        <li class="rv"><div class="n">02</div><div><h3>Scan the code</h3><p>Choose <b>Anywhere</b>, or <b>Same Wi-Fi</b> when both devices are at home. Point your phone's camera at the code, or type the address into any browser.</p></div></li>
+        <li class="rv"><div class="n">03</div><div><h3>Enter the ID and password</h3><p>Your desktop appears. Tap, drag, type and scroll as if you were sitting in front of it.</p></div></li>
       </ol>
     </div>
   </section>
@@ -497,6 +591,25 @@ html.cc input, html.cc textarea { cursor: text !important; }
         </div>
         <pre><span class="p" id="pp">$ </span><span id="cmd"></span></pre>
       </div>
+    </div>
+  </section>
+
+  <!-- QUESTIONS -->
+  <section class="block wrap" id="faq">
+    <div class="sec-head rv"><div class="tag">05 — Questions</div><h2>Good to know. <span class="soft">Before you install.</span></h2></div>
+    <div class="faq rv">
+      <details><summary><span class="n">01</span><h3>Is it really free?</h3><i></i></summary>
+        <div class="a"><p>Yes. No account, no plan and no time limit. AccessNow is open source under Apache-2.0, and internet sharing uses Cloudflare's free quick tunnel.</p></div></details>
+      <details><summary><span class="n">02</span><h3>Is it safe to leave running?</h3><i></i></summary>
+        <div class="a"><p>Every session needs the ID and the password, and the password never crosses the network. The window always shows who is connected, with <b>Disconnect</b> one click away. Your microphone can only be turned on at the computer itself.</p></div></details>
+      <details><summary><span class="n">03</span><h3>Why does my computer warn me about the file?</h3><i></i></summary>
+        <div class="a"><p>The files aren't code-signed yet. On Windows, click <b>More info → Run anyway</b>. On a Mac, right-click the app and choose <b>Open</b>. The source is on <a href="https://github.com/charankosari/AccessNow">GitHub</a> if you'd rather build it yourself.</p></div></details>
+      <details><summary><span class="n">04</span><h3>Do I need an app on my phone?</h3><i></i></summary>
+        <div class="a"><p>No. Any modern browser works: Safari, Chrome, Firefox or Edge. You can add the viewer to your home screen so it opens like an app.</p></div></details>
+      <details><summary><span class="n">05</span><h3>What if the computer goes to sleep?</h3><i></i></summary>
+        <div class="a"><p>With <b>Keep this computer awake</b> on, it won't sleep or lock while AccessNow is open. Closing the window stops sharing, so minimize it instead.</p></div></details>
+      <details><summary><span class="n">06</span><h3>Can I use my own address?</h3><i></i></summary>
+        <div class="a"><p>Yes. Use a free Cloudflare named tunnel on your own domain, or run your own relay on a server or in Docker. The <a href="https://github.com/charankosari/AccessNow#readme">README</a> shows both.</p></div></details>
     </div>
   </section>
 </main>
@@ -622,14 +735,34 @@ html.cc input, html.cc textarea { cursor: text !important; }
 
   // ---- decorative QR-style code
   const qr = $('#qr').getContext('2d'); const N = 25;
-  qr.fillStyle = '#0e0e0e';
-  let seed = 482913057; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const finder = (ox, oy) => { for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) {
-    const edge = i === 0 || j === 0 || i === 6 || j === 6, core = i > 1 && i < 5 && j > 1 && j < 5;
-    if (edge || core) qr.fillRect(ox + i, oy + j, 1, 1); } };
-  const inFinder = (i, j) => (i < 8 && j < 8) || (i > N - 9 && j < 8) || (i < 8 && j > N - 9);
-  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (!inFinder(i, j) && rnd() > .52) qr.fillRect(i, j, 1, 1);
-  finder(0, 0); finder(N - 7, 0); finder(0, N - 7);
+  function drawQr(seed) {
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    qr.clearRect(0, 0, N, N); qr.fillStyle = '#0e0e0e';
+    const finder = (ox, oy) => { for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) {
+      const edge = i === 0 || j === 0 || i === 6 || j === 6, core = i > 1 && i < 5 && j > 1 && j < 5;
+      if (edge || core) qr.fillRect(ox + i, oy + j, 1, 1); } };
+    const inFinder = (i, j) => (i < 8 && j < 8) || (i > N - 9 && j < 8) || (i < 8 && j > N - 9);
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (!inFinder(i, j) && rnd() > .52) qr.fillRect(i, j, 1, 1);
+    finder(0, 0); finder(N - 7, 0); finder(0, N - 7);
+  }
+  drawQr(482913057);
+
+  // ---- the app window copy: tabs, Anywhere / Same Wi-Fi, switches, Show
+  const seg = (box, key, fn) => box.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); fn(b.dataset[key]);
+  });
+  seg($('#awTabs'), 'tab', t => document.querySelectorAll('.aw [data-pane]').forEach(p => p.hidden = p.dataset.pane !== t));
+  seg($('#awWhere'), 'where', w => {
+    $('#awUrl').textContent = w === 'any' ? 'https://your-pc.trycloudflare.com' : 'http://192.168.1.24:8080';
+    drawQr(w === 'any' ? 482913057 : 192168124);
+  });
+  document.querySelectorAll('.aw-row').forEach(r => r.addEventListener('click', () =>
+    r.setAttribute('aria-checked', r.getAttribute('aria-checked') !== 'true')));
+  $('#awShow').addEventListener('click', e => {
+    const on = e.target.textContent === 'Show';
+    $('#awPw').textContent = on ? 'k7mq-2xfd' : '•••••••••'; e.target.textContent = on ? 'Hide' : 'Show';
+  });
 
   // ---- reveal on scroll
   // ---- rotating last word of the headline
